@@ -1,6 +1,7 @@
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ReportRecord } from '@/lib/schemas/report';
+import { cn } from '@/lib/utils';
 
 export function padLineNumber(n: number): string {
   return String(n).padStart(2, '0');
@@ -10,16 +11,17 @@ interface EvidencePaneProps {
   report: ReportRecord;
   activeLine: number | null;
   onLineClick: (lineIndex: number, lineText: string) => void;
+  className?: string;
 }
 
-export function EvidencePane({ report, activeLine, onLineClick }: EvidencePaneProps) {
+export function EvidencePane({ report, activeLine, onLineClick, className }: EvidencePaneProps) {
   const lines = report.artifactData.split('\n').filter((line) => line.trim() !== '');
 
   const album = report.reportData?.metadata?.album ?? '—';
   const year = report.reportData?.metadata?.year ?? '—';
 
   return (
-    <div className="w-full h-full border-r border-ink flex flex-col shrink-0 bg-paper-dim overflow-hidden">
+    <div className={cn('w-full flex flex-col h-full bg-paper-dim', className)}>
       {/* Metadata Header Table */}
       <div className="bg-black/5 border-b border-ink shrink-0">
         <div className="flex divide-x divide-ink">

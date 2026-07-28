@@ -135,6 +135,20 @@
   }
 }
 
+/* Print Styles */
+@media print {
+  @page {
+    size: landscape;
+    margin: 0.8cm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
 /* Clerk Variable overrides with higher specificity and proximity */
 :root,
 body,
@@ -179,17 +193,3 @@ body,
   --clerk-color-muted: #2d1e1b;
   --clerk-color-muted-foreground: #a1a1a1;
 }
-
-@media print {
-  @page {
-    size: landscape;
-    margin: 1cm;
-  }
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-}
-

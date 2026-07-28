@@ -6,12 +6,20 @@ import { useChat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@clerk/nextjs';
+import { ScrollIcon } from '@phosphor-icons/react';
 
 import type { ReportRecord } from '@/lib/schemas/report';
 import { saveChatHistoryAction, getChatSessionAction } from '@/app/actions/report';
 
 import { EvidencePane } from '@/components/chat/evidence-pane';
 import { InterrogationPane } from '@/components/chat/interrogation-pane';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from '@/components/ui/drawer';
 
 // ---------------------------------------------------------------------------
 // Main Page
@@ -21,13 +29,14 @@ export default function ChatPage() {
   const { id } = useParams<{ id: string }>();
   const { isLoaded, userId: clientUserId } = useAuth();
   const [activeLine, setActiveLine] = useState<number | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
   const [sessionStartTime] = useState(() =>
-    new Date().toLocaleTimeString('en-US', {
+    new Date().toLocaleTimeString(undefined, {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
       hour12: false,
-      timeZone: 'UTC',
     })
   );
 
@@ -108,29 +117,66 @@ export default function ChatPage() {
   const handleLineClick = useCallback(
     (lineIndex: number, lineText: string) => {
       setActiveLine(lineIndex);
-      const reference = `'${lineText}"'`;
-      setInput((prev) => prev + ' ' + lineText);
+      setInput((prev) => prev + (prev.trim() ? ' ' : '') + lineText);
+      setIsDrawerOpen(false);
 
       // Auto-focus the textarea
       setTimeout(() => {
         const textarea = document.querySelector('textarea');
         if (textarea) {
           textarea.focus();
-          // textarea.setSelectionRange(lineText.length, lineText.length);
         }
-      }, 0);
+      }, 50);
     },
     [setInput]
   );
 
   return (
-    <div className="flex grow overflow-hidden relative">
-      {/* Desktop Evidence Sidebar */}
-      <div className="hidden md:flex md:w-[35%] shrink-0 h-full">
-        <EvidencePane report={report} activeLine={activeLine} onLineClick={handleLineClick} />
+    <div className="flex grow overflow-hidden flex-col md:flex-row">
+      {/* Desktop Evidence Pane */}
+      <div className="hidden md:flex w-[35%] border-r border-ink shrink-0 h-full">
+        <EvidencePane
+          report={report}
+          activeLine={activeLine}
+          onLineClick={handleLineClick}
+        />
       </div>
 
-      {/* Interrogation Pane */}
+      {/* Mobile Drawer Trigger Header */}
+      <div className="md:hidden border-b border-ink bg-paper-dim shrink-0">
+        <Drawer open={isDrawerOpen} onOpenChange={setIsDrawerOpen}>
+          <DrawerTrigger asChild>
+            <button
+              type="button"
+              className="w-full flex items-center justify-between px-4 py-3 font-mono text-xs uppercase font-bold text-foreground cursor-pointer hover:bg-black/5 transition-colors"
+            >
+              <div className="flex items-center gap-2">
+                <ScrollIcon className="size-4 text-alert" />
+                <span>Evidence & Lyrics</span>
+              </div>
+              <span className="text-[10px] text-alert border border-alert/30 px-2 py-0.5 rounded-xs bg-alert/10">
+                [ OPEN DRAWER ]
+              </span>
+            </button>
+          </DrawerTrigger>
+          <DrawerContent className="h-[80vh]">
+            <DrawerHeader className="border-b border-ink py-3">
+              <DrawerTitle className="text-sm font-bold uppercase tracking-wider">
+                Evidence & Lyric Viewer
+              </DrawerTitle>
+            </DrawerHeader>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <EvidencePane
+                report={report}
+                activeLine={activeLine}
+                onLineClick={handleLineClick}
+              />
+            </div>
+          </DrawerContent>
+        </Drawer>
+      </div>
+
+      {/* Interrogation Pane (Chat Stream & Input) */}
       <InterrogationPane
         messages={messages}
         input={input}
@@ -138,9 +184,6 @@ export default function ChatPage() {
         handleSubmit={handleSubmit}
         status={status}
         sessionStartTime={sessionStartTime}
-        mobileDrawerContent={
-          <EvidencePane report={report} activeLine={activeLine} onLineClick={handleLineClick} />
-        }
       />
     </div>
   );

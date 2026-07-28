@@ -1,15 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { UIMessage } from 'ai';
-import { ArrowRightIcon, ScrollIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon } from '@phosphor-icons/react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { InstructorBlock, LearnerBlock } from './message-blocks';
-import {
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from '@/components/ui/drawer';
 
 interface InterrogationPaneProps {
   messages: UIMessage[];
@@ -18,7 +11,6 @@ interface InterrogationPaneProps {
   handleSubmit: (e?: React.SubmitEvent) => void;
   status: string;
   sessionStartTime: string;
-  mobileDrawerContent?: React.ReactNode;
 }
 
 export function InterrogationPane({
@@ -28,9 +20,7 @@ export function InterrogationPane({
   handleSubmit,
   status,
   sessionStartTime,
-  mobileDrawerContent,
 }: InterrogationPaneProps) {
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -64,45 +54,9 @@ export function InterrogationPane({
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-paper">
-      {/* Mobile Drawer Trigger Header */}
-      {mobileDrawerContent && (
-        <div className="md:hidden border-b border-ink bg-paper-dim px-4 py-2.5 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="size-2 bg-alert rounded-full animate-pulse" />
-            <span className="font-mono text-xs font-bold uppercase tracking-wider">
-              Live Interrogation
-            </span>
-          </div>
-          <Drawer open={isDrawerOpen} onOpenChange={setIsDrawerOpen}>
-            <DrawerTrigger
-              render={
-                <button className="inline-flex items-center gap-1.5 border border-ink bg-background px-3 py-1 text-xs font-mono font-bold uppercase tracking-wider shadow-[2px_2px_0px_0px_black] hover:bg-muted cursor-pointer transition-transform active:translate-y-0.5">
-                  <ScrollIcon className="size-3.5 text-alert" weight="bold" />
-                  [ View Evidence ]
-                </button>
-              }
-            />
-            <DrawerContent className="h-[80vh] flex flex-col p-0">
-              <DrawerHeader className="p-3 border-b border-ink flex flex-row items-center justify-between">
-                <DrawerTitle className="text-xs font-mono font-bold uppercase tracking-widest flex items-center gap-2">
-                  <ScrollIcon className="size-4 text-alert" weight="bold" />
-                  Lyric Artifact Evidence
-                </DrawerTitle>
-              </DrawerHeader>
-              <div
-                className="flex-1 min-h-0 overflow-hidden"
-                onClick={() => setIsDrawerOpen(false)}
-              >
-                {mobileDrawerContent}
-              </div>
-            </DrawerContent>
-          </Drawer>
-        </div>
-      )}
-
       {/* Chat Stream */}
       <ScrollArea ref={scrollRef} className="flex-1 min-h-0">
-        <div className="flex flex-col gap-12 px-8 pt-8 pb-32">
+        <div className="flex flex-col gap-6 sm:gap-12 px-4 sm:px-8 pt-4 sm:pt-8 pb-20 sm:pb-32">
           {/* Session Start */}
           <div className="border-b border-black/20 pb-4">
             <p className="text-center font-mono text-xs uppercase tracking-widest text-muted-foreground/60">
@@ -130,7 +84,7 @@ export function InterrogationPane({
                 </span>
                 <div className="flex-1 h-px bg-black/20" />
               </div>
-              <div className="border border-ink rounded-sm p-6 bg-paper-dim drop-shadow-[4px_4px_0px_#1c100d]">
+              <div className="border border-ink rounded-sm p-4 sm:p-6 bg-paper-dim drop-shadow-[4px_4px_0px_#1c100d]">
                 <div className="flex items-center gap-2">
                   <div className="size-2 bg-alert rounded-full animate-pulse" />
                   <span className="font-mono text-xs uppercase text-muted-foreground animate-pulse">
@@ -144,7 +98,7 @@ export function InterrogationPane({
       </ScrollArea>
 
       {/* Input Area */}
-      <div className="border-t border-ink bg-paper px-6 pt-6 pb-6 shrink-0">
+      <div className="border-t border-ink bg-paper px-3 sm:px-6 pt-3 sm:pt-6 pb-3 sm:pb-6 shrink-0">
         <form onSubmit={handleSubmit} className="flex flex-col gap-2">
           <div className="relative flex items-center">
             {/* Red > Prompt */}
