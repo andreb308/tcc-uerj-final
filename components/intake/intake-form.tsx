@@ -57,15 +57,15 @@ function FormFieldRow({ id, label, htmlFor, children, onClick, isLocked }: FormF
         isLocked ? 'cursor-pointer group hover:bg-muted/30 transition-colors' : ''
       }`}
     >
-      <div className="flex w-40 shrink-0 items-center justify-center border-r border-border bg-muted px-4">
+      <div className="flex w-28 sm:w-40 shrink-0 items-center justify-center border-r border-border bg-muted px-2 sm:px-4">
         <Label
           htmlFor={htmlFor}
-          className="w-full h-full flex items-center text-xs uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors"
+          className="w-full h-full flex items-center text-[10px] sm:text-xs uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors"
         >
           {label}
         </Label>
       </div>
-      <div className="relative flex flex-1 items-center bg-background">
+      <div className="relative flex flex-1 items-center bg-background min-w-0">
         {children}
       </div>
     </div>

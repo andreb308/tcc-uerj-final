@@ -19,7 +19,7 @@ export function EvidencePane({ report, activeLine, onLineClick }: EvidencePanePr
   const year = report.reportData?.metadata?.year ?? '—';
 
   return (
-    <div className="w-[35%] border-r border-ink flex flex-col shrink-0 bg-paper-dim">
+    <div className="w-full h-full border-r border-ink flex flex-col shrink-0 bg-paper-dim overflow-hidden">
       {/* Metadata Header Table */}
       <div className="bg-black/5 border-b border-ink shrink-0">
         <div className="flex divide-x divide-ink">
