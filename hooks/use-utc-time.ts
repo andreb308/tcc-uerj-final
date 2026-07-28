@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { formatUtc } from '@/lib/date';
+import { formatLocalTime } from '@/lib/date';
 
 export function useUtcTime() {
-  const [utcString, setUtcString] = useState(() => formatUtc(new Date()));
+  const [timeString, setTimeString] = useState('');
 
   useEffect(() => {
+    setTimeString(formatLocalTime(new Date()));
     const interval = setInterval(() => {
-      setUtcString(formatUtc(new Date()));
+      setTimeString(formatLocalTime(new Date()));
     }, 1000);
 
     return () => clearInterval(interval);
   }, []);
 
-  return utcString;
+  return timeString;
 }

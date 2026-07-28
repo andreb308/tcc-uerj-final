@@ -60,12 +60,12 @@ function FormFieldRow({ id, label, htmlFor, children, onClick, isLocked }: FormF
       <div className="flex w-28 sm:w-40 shrink-0 items-center justify-center border-r border-border bg-muted px-2 sm:px-4">
         <Label
           htmlFor={htmlFor}
-          className="w-full h-full flex items-center text-[10px] sm:text-xs uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors"
+          className="w-full h-full flex items-center text-[10px] sm:text-xs uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors truncate"
         >
           {label}
         </Label>
       </div>
-      <div className="relative flex flex-1 items-center bg-background min-w-0">
+      <div className="relative flex min-w-0 flex-1 items-center bg-background">
         {children}
       </div>
     </div>

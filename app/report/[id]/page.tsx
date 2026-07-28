@@ -70,16 +70,16 @@ export default function ReportPage() {
   };
 
   return (
-    <main className="grow flex flex-col w-full max-w-[1400px] mx-auto p-0 md:p-8 lg:p-12">
+    <main className="grow flex flex-col w-full max-w-[1400px] mx-auto p-0 sm:p-4 md:p-8 lg:p-12 print:p-0 print:max-w-none">
       <div className="flex flex-col border border-ink bg-background shadow-panel print:shadow-none print:border-2">
         {/* ── Header ── */}
-        <div className="border-b border-ink p-8 md:p-12 relative overflow-hidden">
+        <div className="border-b border-ink p-4 sm:p-8 md:p-12 relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-            <FingerprintIcon className="h-24 w-24 md:h-32 md:w-32" aria-hidden="true" />
+            <FingerprintIcon className="h-20 w-20 sm:h-24 sm:w-24 md:h-32 md:w-32" aria-hidden="true" />
           </div>
-          <div className="flex flex-col gap-6 relative z-10">
+          <div className="flex flex-col gap-4 sm:gap-6 relative z-10">
             <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-ink/30 pb-4">
-              <span className="font-mono text-sm uppercase tracking-widest text-muted-foreground">
+              <span className="font-mono text-xs sm:text-sm uppercase tracking-widest text-muted-foreground">
                 Analysis_Report // {report.id}
               </span>
               <div className="flex items-center gap-2">
@@ -89,12 +89,12 @@ export default function ReportPage() {
                 </span>
               </div>
             </div>
-            <div className="flex flex-col md:flex-row items-center gap-6 mb-4">
+            <div className="flex flex-col md:flex-row items-center gap-4 sm:gap-6 mb-4">
               <Modal>
                 <ModalTrigger className="p-1 border border-ink rounded-none bg-white text-left block overflow-visible cursor-pointer transition-all duration-150 hover:shadow-[4px_4px_0px_0px_black] shrink-0">
                   <img
                     alt="Album Cover"
-                    className="size-32 md:size-48 object-cover pointer-events-none"
+                    className="size-28 sm:size-36 md:size-48 object-cover pointer-events-none"
                     src={
                       report.albumCover?.medium ||
                       report.albumCover?.big ||
@@ -118,15 +118,15 @@ export default function ReportPage() {
                   </ModalContent>
                 </ModalBody>
               </Modal>
-              <div className="flex-grow">
-                <h1 className="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase leading-[0.9] tracking-tighter break-words">
-                  {report.trackTitle} // <br />
+              <div className="flex-grow text-center md:text-left">
+                <h1 className="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase leading-[0.9] tracking-tighter">
+                  {report.trackTitle} // <br className="hidden md:inline" />
                   {report.artist}
                 </h1>
               </div>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-y-4 pt-4 border-t border-ink/20">
-              <div className="flex flex-wrap gap-y-2 gap-x-8 font-mono text-xs md:text-sm">
+              <div className="flex flex-wrap gap-y-2 gap-x-4 sm:gap-x-8 font-mono text-xs md:text-sm">
                 <div>
                   <span className="text-muted-foreground">ALBUM:</span> {reportData.metadata.album}
                 </div>
@@ -144,7 +144,7 @@ export default function ReportPage() {
               {isLoaded && clientUserId && (
                 <Link
                   href={`/chat/${id}`}
-                  className="print:hidden group inline-flex shrink-0 items-center gap-3 border-2 border-foreground bg-primary px-6 py-3 font-display text-xs font-bold uppercase tracking-[2px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black]"
+                  className="print:hidden group inline-flex shrink-0 items-center justify-center gap-3 border-2 border-foreground bg-primary px-4 sm:px-6 py-2.5 sm:py-3 font-display text-xs font-bold uppercase tracking-[2px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black]"
                 >
                   <ChatCircleDotsIcon
                     className="size-4 transition-transform duration-150 group-hover:scale-110"
@@ -166,7 +166,7 @@ export default function ReportPage() {
         {/* ── Content Grid ── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-ink print:grid-cols-12 print:divide-y-0 print:divide-x">
           {/* Section 01 — Thesis */}
-          <div className="lg:col-span-5 print:col-span-5 p-6 md:p-8 flex flex-col gap-6">
+          <div className="lg:col-span-5 print:col-span-5 p-4 sm:p-8 flex flex-col gap-6">
             <h3 className="font-display text-2xl font-bold uppercase border-b border-ink pb-2">
               01 // Thesis Statement
             </h3>
@@ -298,13 +298,13 @@ export default function ReportPage() {
                 {/* Labels positioned around the chart */}
                 {mapPoints.map((point, i) => {
                   const angle = angleStep * i - Math.PI / 2;
-                  // Push labels further out than the chart safely
+                  // Push labels further out than the chart
                   const lx = 50 + 44 * Math.cos(angle);
                   const ly = 50 + 44 * Math.sin(angle);
                   return (
                     <span
                       key={point.label}
-                      className="absolute text-[9px] font-bold -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+                      className="absolute text-[8px] sm:text-[9px] font-bold -translate-x-1/2 -translate-y-1/2 pointer-events-none whitespace-nowrap"
                       style={{ left: `${lx}%`, top: `${ly}%` }}
                     >
                       {point.label}
@@ -323,7 +323,7 @@ export default function ReportPage() {
             <div className="p-4 border-b border-ink">
               <h3 className="font-display text-lg font-bold uppercase">03 // Idiom Decoder</h3>
             </div>
-            <div className="grow overflow-x-auto w-full min-w-0">
+            <div className="grow overflow-x-auto w-full">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs text-muted-foreground uppercase bg-paper-dim border-b border-ink">
                   <tr>

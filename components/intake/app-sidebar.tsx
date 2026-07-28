@@ -71,7 +71,7 @@ export function AppSidebar() {
 
 
   return (
-    <Sidebar collapsible="offcanvas" className="h-full border-r border-border">
+    <Sidebar collapsible="none" className="h-full border-r border-border">
       {/* Navigation */}
       <SidebarContent className="">
         <SidebarGroup className="p-0">
