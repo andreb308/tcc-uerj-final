@@ -19,7 +19,7 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: 'THE_ARCHIVE [v.1.0]',
+  title: 'SEMANT_OS [v.1.0]',
   description: 'Intake Protocol Interface',
 };
 

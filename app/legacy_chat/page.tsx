@@ -257,7 +257,7 @@ export default function ChatPage() {
             <ArrowLeftIcon className="size-3 text-background" weight="bold" />
           </div>
           <h2 className="font-display text-lg font-bold uppercase tracking-tight">
-            THE_ARCHIVE [v.1.0]
+            SEMANT_OS [v.1.0]
           </h2>
         </div>
         <div className="flex items-center gap-4">

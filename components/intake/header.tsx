@@ -12,7 +12,7 @@ export function Header() {
       <div className="flex items-center gap-2">
         <FloppyDiskIcon className="size-4 text-foreground" weight="bold" />
         <h1 className="font-display text-lg font-bold uppercase tracking-tight text-foreground">
-          THE_ARCHIVE [v.1.0]
+          SEMANT_OS [v.1.0]
         </h1>
       </div>
 

@@ -20,7 +20,7 @@ export default function ChatLayout({
             <TerminalIcon className="h-4 w-4" aria-hidden="true" />
           </div>
           <h2 className="font-display font-bold text-lg tracking-tight uppercase">
-            THE_ARCHIVE [v.1.0]
+            SEMANT_OS [v.1.0]
           </h2>
         </Link>
         <div className="flex items-center gap-4">
