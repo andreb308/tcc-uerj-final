@@ -9,13 +9,14 @@ interface TerminalCardProps {
 export function TerminalCard({ title, children, className }: TerminalCardProps) {
   return (
     <div
+      id="intake-card-container"
       className={cn(
         'flex max-h-full w-full max-w-[600px] flex-col border border-border bg-background shadow-[8px_8px_0px_0px_black]',
         className
       )}
     >
       {/* Terminal header */}
-      <div className="flex items-center justify-between border-b border-border bg-primary px-4 py-2">
+      <div id="intake-card-header" className="flex items-center justify-between border-b border-border bg-primary px-4 py-2">
         <span className="text-xs uppercase tracking-[1.2px] text-primary-foreground">{title}</span>
 
         <div className="flex items-center gap-1">
