@@ -124,8 +124,13 @@ export default function ChatPage() {
   );
 
   return (
-    <div className="flex grow overflow-hidden">
-      <EvidencePane report={report} activeLine={activeLine} onLineClick={handleLineClick} />
+    <div className="flex grow overflow-hidden relative">
+      {/* Desktop Evidence Sidebar */}
+      <div className="hidden md:flex md:w-[35%] shrink-0 h-full">
+        <EvidencePane report={report} activeLine={activeLine} onLineClick={handleLineClick} />
+      </div>
+
+      {/* Interrogation Pane */}
       <InterrogationPane
         messages={messages}
         input={input}
@@ -133,6 +138,9 @@ export default function ChatPage() {
         handleSubmit={handleSubmit}
         status={status}
         sessionStartTime={sessionStartTime}
+        mobileDrawerContent={
+          <EvidencePane report={report} activeLine={activeLine} onLineClick={handleLineClick} />
+        }
       />
     </div>
   );
