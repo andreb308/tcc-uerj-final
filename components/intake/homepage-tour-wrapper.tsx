@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { TourProvider, TourAlertDialog } from '@/components/ui/tour';
+import { TourProvider } from '@/components/ui/tour';
+import { TourWelcomeDialog } from './tour-welcome-dialog';
 import { homepageTourSteps, HOMEPAGE_TOUR_ID } from '@/lib/tour-config';
 import { FloatingTourTrigger } from './floating-tour-trigger';
 import { TerminalCard } from './terminal-card';
@@ -51,7 +52,7 @@ export function HomepageTourWrapper() {
       onComplete={() => markTourAsSeen()}
       onSkip={() => markTourAsSeen()}
     >
-      <TourAlertDialog isOpen={isDialogOpen} setIsOpen={handleDialogOpenChange} />
+      <TourWelcomeDialog isOpen={isDialogOpen} setIsOpen={handleDialogOpenChange} />
       <TerminalCard
         className="motion-opacity-in-0 motion-duration-500 motion-delay-500 motion-ease-spring-bouncy motion-preset-slide-up-sm relative z-10"
         title="/// INTAKE_PROTOCOL_INIT ///"

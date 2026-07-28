@@ -5,23 +5,14 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
-  useRef,
   useState,
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { X } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-
-import { Torus, X } from 'lucide-react';
+import { useSpotlightPosition } from './use-spotlight-position';
 
 export interface TourStep {
   content: React.ReactNode;
@@ -70,64 +61,6 @@ interface TourProviderProps {
 
 const TourContext = createContext<TourContextType | null>(null);
 
-const PADDING = 16;
-
-function getElementPosition(element: HTMLElement) {
-  const rect = element.getBoundingClientRect();
-  return {
-    top: rect.top,
-    left: rect.left,
-    width: rect.width,
-    height: rect.height,
-  };
-}
-
-function calculateContentPosition(
-  elementPos: { top: number; left: number; width: number; height: number },
-  position: 'top' | 'bottom' | 'left' | 'right' = 'bottom',
-  contentSize: { width: number; height: number }
-) {
-  const viewportWidth = window.innerWidth;
-  const viewportHeight = window.innerHeight;
-  const elementCenterX = elementPos.left + elementPos.width / 2;
-  const elementInRightHalf = elementCenterX > viewportWidth / 2;
-
-  let left: number = elementPos.left;
-  let top: number = elementPos.top;
-
-  switch (position) {
-    case 'top':
-      top = elementPos.top - PADDING - contentSize.height;
-      if (elementInRightHalf) {
-        left = elementPos.left + elementPos.width - contentSize.width;
-      } else {
-        left = elementPos.left;
-      }
-      break;
-    case 'bottom':
-      top = elementPos.top + elementPos.height + PADDING;
-      if (elementInRightHalf) {
-        left = elementPos.left + elementPos.width - contentSize.width;
-      } else {
-        left = elementPos.left;
-      }
-      break;
-    case 'left':
-      left = elementPos.left - PADDING - contentSize.width;
-      top = elementPos.top + elementPos.height / 2 - contentSize.height / 2;
-      break;
-    case 'right':
-      left = elementPos.left + elementPos.width + PADDING;
-      top = elementPos.top + elementPos.height / 2 - contentSize.height / 2;
-      break;
-  }
-
-  top = Math.max(PADDING, Math.min(top, viewportHeight - contentSize.height - PADDING));
-  left = Math.max(PADDING, Math.min(left, viewportWidth - contentSize.width - PADDING));
-
-  return { top, left };
-}
-
 export function TourProvider({
   isTourCompleted = false,
   closeable = false,
@@ -142,18 +75,15 @@ export function TourProvider({
   const [steps, setSteps] = useState<TourStep[]>(() => tours?.[0]?.steps ?? []);
   const [currentStep, setCurrentStep] = useState(-1);
   const [activeTourId, setActiveTourId] = useState<string | null>(() => tours?.[0]?.id ?? null);
-  const [elementPosition, setElementPosition] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    height: number;
-  } | null>(null);
   const [isCompleted, setIsCompleted] = useState(isTourCompleted);
 
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [contentSize, setContentSize] = useState({ width: 300, height: 200 });
-  const contentTransitioning = useRef(false);
-  const prevStepRef = useRef(-1);
+  const {
+    elementPosition,
+    contentPosition,
+    contentRef,
+    targetElement,
+    handleAnimationComplete,
+  } = useSpotlightPosition(currentStep, steps);
 
   useEffect(() => {
     if (tours && tours.length > 0 && steps.length === 0) {
@@ -161,83 +91,6 @@ export function TourProvider({
       setActiveTourId(tours[0].id);
     }
   }, [tours, steps.length]);
-
-  useEffect(() => {
-    if (currentStep >= 0 && prevStepRef.current >= 0) {
-      contentTransitioning.current = true;
-    }
-    prevStepRef.current = currentStep;
-  }, [currentStep]);
-
-  useEffect(() => {
-    if (!contentRef.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (contentTransitioning.current) return;
-      setContentSize({
-        width: entry.contentRect.width,
-        height: entry.contentRect.height,
-      });
-    });
-    observer.observe(contentRef.current);
-    return () => observer.disconnect();
-  }, [currentStep]);
-
-  const updateElementPosition = useCallback(() => {
-    if (currentStep >= 0 && currentStep < steps.length) {
-      const selectorId = steps[currentStep]?.selectorId;
-      if (!selectorId) return;
-
-      const element = document.getElementById(selectorId);
-      if (element) {
-        const rect = element.getBoundingClientRect();
-        if (rect.top < 0 || rect.bottom > window.innerHeight) {
-          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-        setElementPosition(getElementPosition(element));
-      } else {
-        setTimeout(() => {
-          const retryEl = document.getElementById(selectorId);
-          if (retryEl) {
-            setElementPosition(getElementPosition(retryEl));
-          }
-        }, 50);
-      }
-    }
-  }, [currentStep, steps]);
-
-  useEffect(() => {
-    updateElementPosition();
-    window.addEventListener('resize', updateElementPosition);
-    window.addEventListener('scroll', updateElementPosition);
-
-    if (currentStep < 0 || currentStep >= steps.length) return;
-    const selectorId = steps[currentStep]?.selectorId;
-    if (!selectorId) return;
-
-    const t1 = setTimeout(updateElementPosition, 100);
-    const t2 = setTimeout(updateElementPosition, 300);
-    const t3 = setTimeout(updateElementPosition, 600);
-    const t4 = setTimeout(updateElementPosition, 1000);
-
-    const el = document.getElementById(selectorId);
-    let observer: ResizeObserver | null = null;
-    if (el) {
-      observer = new ResizeObserver(() => {
-        updateElementPosition();
-      });
-      observer.observe(el);
-    }
-
-    return () => {
-      window.removeEventListener('resize', updateElementPosition);
-      window.removeEventListener('scroll', updateElementPosition);
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(t4);
-      observer?.disconnect();
-    };
-  }, [currentStep, steps, updateElementPosition]);
 
   const nextStep = useCallback(async () => {
     setCurrentStep((prev) => {
@@ -290,6 +143,7 @@ export function TourProvider({
     [tours, steps, onStart, activeTourId]
   );
 
+  // Keyboard navigation (Arrow keys & Escape)
   useEffect(() => {
     if (currentStep < 0) return;
     const handler = (e: KeyboardEvent) => {
@@ -309,31 +163,26 @@ export function TourProvider({
     return () => window.removeEventListener('keydown', handler);
   }, [currentStep, nextStep, previousStep, endTour]);
 
+  // Click interception via DOM node containment (Candidate 3)
   const handleClick = useCallback(
     (e: MouseEvent) => {
-      if (currentStep >= 0 && elementPosition && steps[currentStep]?.onClickWithinArea) {
-        const clickX = e.clientX;
-        const clickY = e.clientY;
-
-        const isWithinBounds =
-          clickX >= elementPosition.left &&
-          clickX <= elementPosition.left + (steps[currentStep]?.width || elementPosition.width) &&
-          clickY >= elementPosition.top &&
-          clickY <= elementPosition.top + (steps[currentStep]?.height || elementPosition.height);
-
+      if (
+        currentStep >= 0 &&
+        targetElement &&
+        steps[currentStep]?.onClickWithinArea
+      ) {
+        const isWithinBounds = targetElement.contains(e.target as Node);
         if (isWithinBounds) {
           steps[currentStep].onClickWithinArea?.();
         }
       }
     },
-    [currentStep, elementPosition, steps]
+    [currentStep, targetElement, steps]
   );
 
   useEffect(() => {
     window.addEventListener('click', handleClick);
-    return () => {
-      window.removeEventListener('click', handleClick);
-    };
+    return () => window.removeEventListener('click', handleClick);
   }, [handleClick]);
 
   const setIsTourCompleted = useCallback((completed: boolean) => {
@@ -348,14 +197,6 @@ export function TourProvider({
   const showSkip = !isLastStep && currentStepData?.showSkip !== false;
   const spotlightWidth = currentStepData?.width || elementPosition?.width || 0;
   const spotlightHeight = currentStepData?.height || elementPosition?.height || 0;
-
-  const contentPosition = useMemo(
-    () =>
-      elementPosition
-        ? calculateContentPosition(elementPosition, currentStepData?.position, contentSize)
-        : { top: 0, left: 0 },
-    [elementPosition, currentStepData?.position, contentSize]
-  );
 
   return (
     <TourContext.Provider
@@ -382,7 +223,7 @@ export function TourProvider({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 h-full w-full pointer-events-auto"
+              className="pointer-events-auto fixed inset-0 z-50 h-full w-full"
             >
               <defs>
                 <mask id="tour-mask">
@@ -413,7 +254,7 @@ export function TourProvider({
                 borderRadius: spotlightBorderRadius,
               }}
               className={cn(
-                'z-[100] border-2 border-primary shadow-[0_0_15px_rgba(255,255,255,0.2)]',
+                'border-primary z-[100] border-2 shadow-[0_0_15px_rgba(255,255,255,0.2)]',
                 className
               )}
             />
@@ -438,10 +279,10 @@ export function TourProvider({
                 maxWidth: 400,
                 minWidth: 300,
               }}
-              className="bg-background/95 backdrop-blur relative z-[100] rounded-lg border border-border p-4 shadow-xl font-mono"
+              className="bg-background/95 border-border relative z-[100] rounded-lg border p-4 font-mono shadow-xl backdrop-blur"
             >
               <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
-                <span className="text-muted-foreground text-xs font-mono uppercase tracking-wider">
+                <span className="text-muted-foreground font-mono text-xs uppercase tracking-wider">
                   {currentStep + 1} / {steps.length}
                 </span>
                 {isCloseable && (
@@ -451,7 +292,7 @@ export function TourProvider({
                       e.stopPropagation();
                       endTour();
                     }}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                    className="ring-offset-background focus:ring-ring inline-flex h-6 w-6 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-offset-2"
                   >
                     <X className="h-4 w-4" />
                     <span className="sr-only">Fechar</span>
@@ -468,17 +309,9 @@ export function TourProvider({
                     className="overflow-hidden"
                     transition={{
                       duration: 0.2,
-                      height: {
-                        duration: 0.4,
-                      },
+                      height: { duration: 0.4 },
                     }}
-                    onAnimationComplete={() => {
-                      contentTransitioning.current = false;
-                      if (contentRef.current) {
-                        const rect = contentRef.current.getBoundingClientRect();
-                        setContentSize({ width: rect.width, height: rect.height });
-                      }
-                    }}
+                    onAnimationComplete={handleAnimationComplete}
                   >
                     {steps[currentStep]?.content}
                   </motion.div>
@@ -486,7 +319,7 @@ export function TourProvider({
                     {showSkip ? (
                       <button
                         onClick={endTour}
-                        className="text-xs text-muted-foreground hover:text-foreground font-mono uppercase tracking-wider cursor-pointer"
+                        className="text-muted-foreground hover:text-foreground font-mono cursor-pointer text-xs uppercase tracking-wider"
                       >
                         Pular tour
                       </button>
@@ -499,7 +332,7 @@ export function TourProvider({
                           variant="outline"
                           size="sm"
                           onClick={previousStep}
-                          className="font-mono text-xs uppercase cursor-pointer"
+                          className="font-mono cursor-pointer text-xs uppercase"
                         >
                           Anterior
                         </Button>
@@ -507,7 +340,7 @@ export function TourProvider({
                       <Button
                         size="sm"
                         onClick={nextStep}
-                        className="font-mono text-xs uppercase font-bold cursor-pointer"
+                        className="font-mono cursor-pointer text-xs font-bold uppercase"
                       >
                         {currentStep === steps.length - 1 ? 'Concluir' : 'Próximo'}
                       </Button>
@@ -529,84 +362,4 @@ export function useTour() {
     throw new Error('useTour must be used within a TourProvider');
   }
   return context;
-}
-
-export function TourAlertDialog({
-  isOpen,
-  setIsOpen,
-}: {
-  isOpen: boolean;
-  setIsOpen: (isOpen: boolean) => void;
-}) {
-  const { startTour, steps, isTourCompleted, currentStep } = useTour();
-
-  if (isTourCompleted || currentStep > -1) {
-    return null;
-  }
-  const handleStart = () => {
-    setIsOpen(false);
-    startTour();
-  };
-
-  const handleSkip = async () => {
-    setIsOpen(false);
-  };
-
-  return (
-    <AlertDialog open={isOpen}>
-      <AlertDialogContent className="max-w-md p-6 border border-border bg-background">
-        <AlertDialogHeader className="flex flex-col items-center justify-center">
-          <div className="relative mb-4">
-            <motion.div
-              initial={{ scale: 0.7, filter: 'blur(10px)' }}
-              animate={{
-                scale: 1,
-                filter: 'blur(0px)',
-                y: [0, -8, 0],
-                rotate: [42, 48, 42],
-              }}
-              transition={{
-                duration: 0.4,
-                ease: 'easeOut',
-                y: {
-                  duration: 2.5,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                },
-                rotate: {
-                  duration: 3,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                },
-              }}
-            >
-              <Torus className="size-32 stroke-1 text-primary" />
-            </motion.div>
-          </div>
-          <AlertDialogTitle className="text-center text-xl font-bold font-display uppercase tracking-tight">
-            BEM-VINDO AO SEMANT_OS
-          </AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-foreground mt-2 text-center text-sm font-mono leading-relaxed">
-            O SEMANT_OS ajuda você a explorar o significado de músicas, traduzir letras e analisar a
-            riqueza de qualquer canção. Faça o tour rápido para aprender como funciona.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="mt-6 space-y-3 font-mono">
-          <Button
-            onClick={handleStart}
-            className="w-full font-bold uppercase tracking-wider cursor-pointer"
-          >
-            [ INICIAR TOUR ]
-          </Button>
-          <Button
-            onClick={handleSkip}
-            variant="ghost"
-            className="w-full uppercase text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            [ PULAR TOUR ]
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 }
