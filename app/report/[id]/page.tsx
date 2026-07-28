@@ -119,7 +119,7 @@ export default function ReportPage() {
                 </ModalBody>
               </Modal>
               <div className="flex-grow">
-                <h1 className="font-display text-5xl md:text-7xl font-bold uppercase leading-[0.9] tracking-tighter">
+                <h1 className="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase leading-[0.9] tracking-tighter break-words">
                   {report.trackTitle} // <br />
                   {report.artist}
                 </h1>
@@ -164,9 +164,9 @@ export default function ReportPage() {
         </div>
 
         {/* ── Content Grid ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-ink">
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-ink print:grid-cols-12 print:divide-y-0 print:divide-x">
           {/* Section 01 — Thesis */}
-          <div className="lg:col-span-5 p-8 flex flex-col gap-6">
+          <div className="lg:col-span-5 print:col-span-5 p-6 md:p-8 flex flex-col gap-6">
             <h3 className="font-display text-2xl font-bold uppercase border-b border-ink pb-2">
               01 // Thesis Statement
             </h3>
@@ -192,7 +192,7 @@ export default function ReportPage() {
           </div>
 
           {/* Section 02 — Data */}
-          <div className="lg:col-span-3 bg-paper-dim/30 flex flex-col">
+          <div className="lg:col-span-3 print:col-span-3 bg-paper-dim/30 flex flex-col">
             <div className="p-4 border-b border-ink">
               <h3 className="font-display text-lg font-bold uppercase">02 // Data</h3>
             </div>
@@ -234,7 +234,7 @@ export default function ReportPage() {
 
             {/* Dynamic Dialect Map */}
             <div className="p-4 border-t border-ink mt-auto">
-              <div className="aspect-square border border-ink relative bg-white p-2">
+              <div className="aspect-square border border-ink relative bg-white p-4">
                 <div className="absolute inset-0 bg-[linear-gradient(45deg,#000000_1px,transparent_1px)] bg-size-[10px_10px] opacity-5"></div>
                 <div className="absolute inset-0 flex items-center justify-center">
                   <div className="w-full h-px bg-ink/20"></div>
@@ -298,9 +298,9 @@ export default function ReportPage() {
                 {/* Labels positioned around the chart */}
                 {mapPoints.map((point, i) => {
                   const angle = angleStep * i - Math.PI / 2;
-                  // Push labels further out than the chart
-                  const lx = 50 + 48 * Math.cos(angle);
-                  const ly = 50 + 48 * Math.sin(angle);
+                  // Push labels further out than the chart safely
+                  const lx = 50 + 44 * Math.cos(angle);
+                  const ly = 50 + 44 * Math.sin(angle);
                   return (
                     <span
                       key={point.label}
@@ -319,11 +319,11 @@ export default function ReportPage() {
           </div>
 
           {/* Section 03 — Idiom Decoder */}
-          <div className="lg:col-span-4 flex flex-col">
+          <div className="lg:col-span-4 print:col-span-4 flex flex-col">
             <div className="p-4 border-b border-ink">
               <h3 className="font-display text-lg font-bold uppercase">03 // Idiom Decoder</h3>
             </div>
-            <div className="grow overflow-hidden">
+            <div className="grow overflow-x-auto w-full min-w-0">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs text-muted-foreground uppercase bg-paper-dim border-b border-ink">
                   <tr>

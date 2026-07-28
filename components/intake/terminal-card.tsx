@@ -11,7 +11,7 @@ export function TerminalCard({ title, children, className }: TerminalCardProps) 
     <div
       id="intake-card-container"
       className={cn(
-        'flex max-h-full w-full max-w-[600px] flex-col border border-border bg-background shadow-[8px_8px_0px_0px_black]',
+        'flex max-h-full w-full max-w-[600px] flex-col border border-border bg-background shadow-[4px_4px_0px_0px_black] sm:shadow-[8px_8px_0px_0px_black]',
         className
       )}
     >
