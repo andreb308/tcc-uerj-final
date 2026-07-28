@@ -16,12 +16,12 @@ export function TerminalCard({ title, children, className }: TerminalCardProps) 
       )}
     >
       {/* Terminal header */}
-      <div id="intake-card-header" className="flex items-center justify-between border-b border-border bg-primary px-4 py-2">
-        <span className="text-xs uppercase tracking-[1.2px] text-primary-foreground">{title}</span>
+      <div id="intake-card-header" className="flex items-center justify-between border-b border-border bg-primary px-3 sm:px-4 py-2">
+        <span className="text-[11px] sm:text-xs uppercase tracking-[1.2px] text-primary-foreground truncate">{title}</span>
 
-        <div className="flex items-center gap-1">
-          <span className="size-3 bg-primary-foreground" />
-          <span className="size-3 bg-primary-foreground/50" />
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="size-2.5 sm:size-3 bg-primary-foreground" />
+          <span className="size-2.5 sm:size-3 bg-primary-foreground/50" />
         </div>
       </div>
 

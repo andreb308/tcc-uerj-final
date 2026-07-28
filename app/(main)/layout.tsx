@@ -9,20 +9,20 @@ export default function MainLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <SidebarProvider defaultOpen={false} className="flex h-dvh flex-col bg-background">
+    <div className="flex h-dvh flex-col bg-background">
       <Header />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <SidebarProvider className="flex min-h-0 flex-1 overflow-hidden">
         <AppSidebar />
 
         <div className="flex min-h-0 flex-1 flex-col">
-          <main className="relative flex flex-1 items-center justify-center overflow-hidden px-3 py-3 sm:px-6 sm:py-6">
+          <main className="relative flex flex-1 items-center justify-center overflow-y-auto sm:overflow-hidden px-3 py-3 sm:px-6 sm:py-6">
             {children}
           </main>
         </div>
-      </div>
+      </SidebarProvider>
 
       <StatusBar />
-    </SidebarProvider>
+    </div>
   );
 }
