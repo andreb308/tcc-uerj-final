@@ -1,24 +1,33 @@
 'use client';
 
+import * as React from 'react';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChatCircleDotsIcon,
   FingerprintIcon,
   ScrollIcon,
+  SidebarSimpleIcon,
+  SparkleIcon,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { useAuth } from '@clerk/nextjs';
 
 import type { ReportRecord } from '@/lib/schemas/report';
 import { Modal, ModalBody, ModalContent, ModalTrigger } from '@/components/ui/animated-modal';
-import { useAuth } from '@clerk/nextjs';
+import {
+  LyricsInspectorSheet,
+  parseLyrics,
+} from '@/components/report/lyrics-inspector-sheet';
+import { cn } from '@/lib/utils';
 
 export default function ReportPage() {
   const { id } = useParams<{ id: string }>();
   const { isLoaded, userId: clientUserId } = useAuth();
-  // const { messages, sendMessage } = useChat();
+  const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
+  const [activeIdiomTerm, setActiveIdiomTerm] = React.useState<string>('');
 
   const { data: report } = useSuspenseQuery<ReportRecord>({
     queryKey: ['report', id],
@@ -37,6 +46,7 @@ export default function ReportPage() {
   }
 
   const reportData = report.reportData;
+  const lyricLines = React.useMemo(() => parseLyrics(report.artifactData), [report.artifactData]);
 
   const mapPoints = reportData.dataMetrics.dialectMap;
   const angleStep = (2 * Math.PI) / mapPoints.length;
@@ -69,8 +79,26 @@ export default function ReportPage() {
       .join(' ');
   };
 
+  // Handle clicking an idiom row in Section 03: opens left drawer and highlights term
+  const handleIdiomRowClick = (term: string) => {
+    setActiveIdiomTerm(term);
+    setIsDrawerOpen(true);
+  };
+
   return (
     <main className="grow flex flex-col w-full max-w-[1400px] mx-auto p-0 sm:p-4 md:p-8 lg:p-12 print:p-0 print:max-w-none">
+      {/* ── Left-Sided Corpus Inspector Sheet (ADR 0006) ── */}
+      <LyricsInspectorSheet
+        report={report}
+        open={isDrawerOpen}
+        onOpenChange={(open) => {
+          setIsDrawerOpen(open);
+          if (!open) setActiveIdiomTerm('');
+        }}
+        activeIdiomTerm={activeIdiomTerm}
+        className="hidden" // Controlled by header button and Section 03 table rows
+      />
+
       <div className="flex flex-col border border-ink bg-background shadow-panel print:shadow-none print:border-2">
         {/* ── Header ── */}
         <div className="border-b border-ink p-4 sm:p-8 md:p-12 relative overflow-hidden">
@@ -120,45 +148,65 @@ export default function ReportPage() {
               </Modal>
               <div className="flex-grow text-center md:text-left">
                 <h1 className="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase leading-[0.9] tracking-tighter">
-                  {report.trackTitle} // <br className="hidden md:inline" />
+                  {report.trackTitle} {'//'} <br className="hidden md:inline" />
                   {report.artist}
                 </h1>
               </div>
             </div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-y-4 pt-4 border-t border-ink/20">
-              <div className="flex flex-wrap gap-y-2 gap-x-4 sm:gap-x-8 font-mono text-xs md:text-sm">
-                <div>
-                  <span className="text-muted-foreground">ALBUM:</span> {reportData.metadata.album}
+            {/* Metadata & Actions Bar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-4 border-t border-ink/20">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs md:text-sm text-ink">
+                <div className="max-w-xs sm:max-w-sm md:max-w-md truncate" title={reportData.metadata.album}>
+                  <span className="text-muted-foreground">ALBUM:</span>{' '}
+                  <span className="font-semibold">{reportData.metadata.album}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">GENRE:</span> {reportData.metadata.genre}
+                  <span className="text-muted-foreground">GENRE:</span>{' '}
+                  <span className="font-semibold">{reportData.metadata.genre}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">YEAR:</span> {reportData.metadata.year}
+                  <span className="text-muted-foreground">YEAR:</span>{' '}
+                  <span className="font-semibold">{reportData.metadata.year}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground">KEY:</span>{' '}
-                  {reportData.metadata.musicalKey}
+                  <span className="font-semibold">{reportData.metadata.musicalKey}</span>
                 </div>
               </div>
-              {isLoaded && clientUserId && (
-                <Link
-                  href={`/chat/${id}`}
-                  className="print:hidden group inline-flex shrink-0 items-center justify-center gap-3 border-2 border-foreground bg-primary px-4 sm:px-6 py-2.5 sm:py-3 font-display text-xs font-bold uppercase tracking-[2px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black]"
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+                {/* Left-Sided Drawer Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setIsDrawerOpen(true)}
+                  className="print:hidden group inline-flex h-10 sm:h-11 items-center gap-2 border-2 border-ink bg-paper px-3 sm:px-4 font-mono text-xs font-bold uppercase tracking-wider transition-all duration-150 hover:bg-ink hover:text-paper hover:shadow-[4px_4px_0px_0px_black] active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <ChatCircleDotsIcon
-                    className="size-4 transition-transform duration-150 group-hover:scale-110"
-                    weight="bold"
-                    aria-hidden="true"
-                  />
-                  {report.chatHistory ? 'Continue' : 'Start'} Conversation
-                  <ArrowRightIcon
-                    className="size-4 transition-transform duration-150 group-hover:translate-x-1"
-                    weight="bold"
-                    aria-hidden="true"
-                  />
-                </Link>
-              )}
+                  <SidebarSimpleIcon className="size-4 text-alert group-hover:text-paper" weight="bold" />
+                  <span>Inspect Lyrics</span>
+                  <span className="bg-alert/15 text-alert group-hover:bg-paper group-hover:text-ink px-1.5 py-0.5 text-[10px] font-bold">
+                    {lyricLines.length}L
+                  </span>
+                </button>
+
+                {isLoaded && clientUserId && (
+                  <Link
+                    href={`/chat/${id}`}
+                    className="print:hidden group inline-flex h-10 sm:h-11 shrink-0 items-center justify-center gap-2.5 border-2 border-foreground bg-primary px-4 sm:px-5 font-display text-xs font-bold uppercase tracking-[1.5px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black] whitespace-nowrap"
+                  >
+                    <ChatCircleDotsIcon
+                      className="size-4 transition-transform duration-150 group-hover:scale-110"
+                      weight="bold"
+                      aria-hidden="true"
+                    />
+                    <span>{report.chatHistory ? 'Continue' : 'Start'} Conversation</span>
+                    <ArrowRightIcon
+                      className="size-4 transition-transform duration-150 group-hover:translate-x-1"
+                      weight="bold"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -318,10 +366,14 @@ export default function ReportPage() {
             </div>
           </div>
 
-          {/* Section 03 — Idiom Decoder */}
+          {/* Section 03 — Idiom Decoder (Interactive Two-Way Sync with Left Drawer) */}
           <div className="lg:col-span-4 print:col-span-4 flex flex-col">
-            <div className="p-4 border-b border-ink">
+            <div className="p-4 border-b border-ink flex items-center justify-between bg-paper-dim/40">
               <h3 className="font-display text-lg font-bold uppercase">03 // Idiom Decoder</h3>
+              <span className="font-mono text-[9px] uppercase tracking-wider text-alert font-bold hidden sm:inline-flex items-center gap-1">
+                <SparkleIcon className="size-3" weight="fill" />
+                <span>Click row to sync left drawer</span>
+              </span>
             </div>
             <div className="grow overflow-x-auto w-full">
               <table className="w-full text-sm text-left">
@@ -336,14 +388,46 @@ export default function ReportPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink/20">
-                  {reportData.idioms.map((idiom) => (
-                    <tr key={idiom.term} className="bg-paper hover:bg-paper-dim/50">
-                      <td className="px-4 py-3 border-r border-ink font-bold align-top">
-                        {idiom.term}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs align-top">{idiom.definition}</td>
-                    </tr>
-                  ))}
+                  {reportData.idioms.map((idiom) => {
+                    const isSelected =
+                      activeIdiomTerm.toLowerCase() === idiom.term.toLowerCase() && isDrawerOpen;
+
+                    return (
+                      <tr
+                        key={idiom.term}
+                        onClick={() => handleIdiomRowClick(idiom.term)}
+                        title={`Click to inspect "${idiom.term}" in lyrics drawer`}
+                        className={cn(
+                          'cursor-pointer transition-all duration-100 group select-none',
+                          isSelected
+                            ? 'bg-alert text-white font-bold'
+                            : 'bg-paper hover:bg-paper-dim'
+                        )}
+                      >
+                        <td
+                          className={cn(
+                            'px-4 py-3 border-r border-ink font-bold align-top transition-colors',
+                            isSelected ? 'text-white' : 'group-hover:text-alert'
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span>{idiom.term}</span>
+                            <span className="text-[10px] opacity-60 group-hover:opacity-100 font-mono">
+                              ⇥
+                            </span>
+                          </div>
+                        </td>
+                        <td
+                          className={cn(
+                            'px-4 py-3 font-mono text-xs align-top transition-colors',
+                            isSelected ? 'text-white/90' : 'text-muted-foreground group-hover:text-ink'
+                          )}
+                        >
+                          {idiom.definition}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
