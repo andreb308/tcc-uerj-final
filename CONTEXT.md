@@ -29,3 +29,8 @@ _Avoid_: Artifact data, raw string, lyric chunk
 **Analysis Report**:
 The final synthesized document produced by the protocol, containing stanza translations, linguistic/cultural interpretations, and interactive chat context.
 _Avoid_: Output payload, report data, response JSON
+
+**Corpus Inspector**:
+The slide-over drawer interface on the Analysis Report that allows inspection of the source verse selection, live filtering, and in-situ idiom definitions.
+_Avoid_: Sidebar, popup modal, lyrics box
+
