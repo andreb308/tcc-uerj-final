@@ -145,19 +145,16 @@ export default function ChatPage() {
       {/* Mobile Drawer Trigger Header */}
       <div className="md:hidden border-b border-ink bg-paper-dim shrink-0">
         <Drawer open={isDrawerOpen} onOpenChange={setIsDrawerOpen}>
-          <DrawerTrigger asChild>
-            <button
-              type="button"
-              className="w-full flex items-center justify-between px-4 py-3 font-mono text-xs uppercase font-bold text-foreground cursor-pointer hover:bg-black/5 transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <ScrollIcon className="size-4 text-alert" />
-                <span>Evidence & Lyrics</span>
-              </div>
-              <span className="text-[10px] text-alert border border-alert/30 px-2 py-0.5 rounded-xs bg-alert/10">
-                [ OPEN DRAWER ]
-              </span>
-            </button>
+          <DrawerTrigger
+            className="w-full flex items-center justify-between px-4 py-3 font-mono text-xs uppercase font-bold text-foreground cursor-pointer hover:bg-black/5 transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              <ScrollIcon className="size-4 text-alert" />
+              <span>Evidence & Lyrics</span>
+            </div>
+            <span className="text-[10px] text-alert border border-alert/30 px-2 py-0.5 rounded-xs bg-alert/10">
+              [ OPEN DRAWER ]
+            </span>
           </DrawerTrigger>
           <DrawerContent className="h-[80vh]">
             <DrawerHeader className="border-b border-ink py-3">
