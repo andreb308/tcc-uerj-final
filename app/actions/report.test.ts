@@ -84,7 +84,10 @@ describe('getReportAction (Get for Owner)', () => {
 
 describe('lookUpReportForOwnerAction (Get for Owner, with the refusal reason)', () => {
   it('returns the full record, chat history included, to the Owner', async () => {
-    const { id } = await seedReport({ userId: OWNER, chatHistory: [{ role: 'user', content: 'oi' }] });
+    const { id } = await seedReport({
+      userId: OWNER,
+      chatHistory: [{ role: 'user', content: 'oi' }],
+    });
     signInAs(OWNER);
 
     expect(await lookUpReportForOwnerAction(id)).toMatchObject({
@@ -309,7 +312,11 @@ describe('startReportGenerationAction (Start generation)', () => {
   });
 
   it('runs the Protocol on a pending report whose contents are a JSON null', async () => {
-    const { id } = await seedReport({ userId: OWNER, status: 'pending', reportData: Prisma.JsonNull });
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'pending',
+      reportData: Prisma.JsonNull,
+    });
     signInAs(OWNER);
 
     const result = await startReportGenerationAction(id);

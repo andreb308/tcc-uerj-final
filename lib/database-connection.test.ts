@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { pgPoolConfig } from '@/lib/database-connection';
 
 // A stand-in PEM: pg only hands it to Node's TLS layer when connecting, which these tests don't do.
-const SUPABASE_CA = '-----BEGIN CERTIFICATE-----\nMIIDxDCCAqygAwIBAgIUbLxMod\n-----END CERTIFICATE-----\n';
+const SUPABASE_CA =
+  '-----BEGIN CERTIFICATE-----\nMIIDxDCCAqygAwIBAgIUbLxMod\n-----END CERTIFICATE-----\n';
 const POOLER_URL =
   'postgresql://prisma.ref:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=verify-full&pgbouncer=true';
 const LOCAL_URL = 'postgres://postgres:postgres@localhost:51214/template1?sslmode=disable';
@@ -61,6 +62,9 @@ describe('pgPoolConfig', () => {
   });
 
   it('keeps the small serverless pool', () => {
-    expect(pgPoolConfig({ DATABASE_URL: LOCAL_URL })).toMatchObject({ max: 3, idleTimeoutMillis: 5_000 });
+    expect(pgPoolConfig({ DATABASE_URL: LOCAL_URL })).toMatchObject({
+      max: 3,
+      idleTimeoutMillis: 5_000,
+    });
   });
 });

@@ -88,12 +88,9 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error('Error in chat route:', JSON.stringify(error));
     const details = error instanceof Error ? error.message : String(error);
-    return new Response(
-      JSON.stringify({ error: 'Internal server error', details }),
-      {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      }
-    );
+    return new Response(JSON.stringify({ error: 'Internal server error', details }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 }

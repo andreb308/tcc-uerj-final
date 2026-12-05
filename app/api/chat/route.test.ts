@@ -11,7 +11,9 @@ const { streamText } = vi.hoisted(() => ({
 }));
 vi.mock('ai', async (importOriginal) => ({ ...(await importOriginal<object>()), streamText }));
 
-const MESSAGES = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'What does it mean?' }] }];
+const MESSAGES = [
+  { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'What does it mean?' }] },
+];
 
 function chat(body: unknown) {
   return POST(
@@ -35,7 +37,11 @@ describe('POST /api/chat', () => {
   });
 
   it('refuses an anonymous caller with 401, without calling the model', async () => {
-    const { id } = await seedReport({ userId: OWNER, status: 'complete', reportData: GENERATED_REPORT });
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'complete',
+      reportData: GENERATED_REPORT,
+    });
 
     for (const body of [{ messages: MESSAGES }, { messages: MESSAGES, reportId: id }]) {
       const res = await chat(body);
@@ -44,8 +50,12 @@ describe('POST /api/chat', () => {
     expect(streamText).not.toHaveBeenCalled();
   });
 
-  it("refuses a signed-in user who is not the Owner of the report with 403, without calling the model", async () => {
-    const { id } = await seedReport({ userId: OWNER, status: 'complete', reportData: GENERATED_REPORT });
+  it('refuses a signed-in user who is not the Owner of the report with 403, without calling the model', async () => {
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'complete',
+      reportData: GENERATED_REPORT,
+    });
     signInAs(OTHER_USER);
 
     const res = await chat({ messages: MESSAGES, reportId: id });
@@ -64,7 +74,11 @@ describe('POST /api/chat', () => {
   });
 
   it("lets the Owner chat about their report, with the report's contents in the system prompt", async () => {
-    const { id } = await seedReport({ userId: OWNER, status: 'complete', reportData: GENERATED_REPORT });
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'complete',
+      reportData: GENERATED_REPORT,
+    });
     signInAs(OWNER);
 
     const res = await chat({ messages: MESSAGES, reportId: id });

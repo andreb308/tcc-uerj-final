@@ -10,7 +10,9 @@ describe('isGenerationStale', () => {
   });
 
   it('is false for a run claimed recently', () => {
-    expect(isGenerationStale({ status: 'generating', generationStartedAt: ago(60_000) }, NOW)).toBe(false);
+    expect(isGenerationStale({ status: 'generating', generationStartedAt: ago(60_000) }, NOW)).toBe(
+      false
+    );
   });
 
   it('is true for a run claimed longer ago than the threshold', () => {
@@ -40,9 +42,9 @@ describe('isGenerationStale', () => {
 
   it('is false for any status other than generating', () => {
     for (const status of ['pending', 'complete', 'error'] as const) {
-      expect(isGenerationStale({ status, generationStartedAt: ago(GENERATION_STALE_AFTER_MS * 2) }, NOW)).toBe(
-        false
-      );
+      expect(
+        isGenerationStale({ status, generationStartedAt: ago(GENERATION_STALE_AFTER_MS * 2) }, NOW)
+      ).toBe(false);
     }
   });
 });
