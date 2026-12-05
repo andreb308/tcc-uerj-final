@@ -28,13 +28,6 @@ import {
 } from '@/components/report/lyrics-inspector-sheet';
 import { cn } from '@/lib/utils';
 
-type ReportStatus = ReportRecord['status'];
-
-/** The report still waits on the Protocol, so its page keeps checking for a newer state. */
-function isInProgress(status: ReportStatus | undefined) {
-  return status === 'pending' || status === 'generating';
-}
-
 export default function ReportPage() {
   const { id } = useParams<{ id: string }>();
   const { isLoaded, userId: clientUserId } = useAuth();
@@ -51,9 +44,16 @@ export default function ReportPage() {
       return res.json();
     },
     refetchOnWindowFocus: false,
+    // Poll only while a newer state is on its way: a run is in progress, or the Owner's own
+    // pending report is about to start. Nothing starts a pending report for anyone else, so
+    // other viewers don't poll it.
     refetchInterval: (query) => {
       const data = query.state.data;
-      return data && isInProgress(data.status) && !isGenerationStale(data) ? 5000 : false;
+      if (!data || isGenerationStale(data)) return false;
+      const viewerIsOwner = isLoaded && !!clientUserId && clientUserId === data.userId;
+      const awaitingNewState =
+        data.status === 'generating' || (data.status === 'pending' && viewerIsOwner);
+      return awaitingNewState ? 5000 : false;
     },
   });
 
@@ -134,7 +134,7 @@ function ReportProtocolState({
   const copy = {
     pending: {
       title: 'Awaiting Protocol',
-      body: 'This Analysis Report has not been generated yet. This page will update once it is ready.',
+      body: 'This Analysis Report has not been generated yet. Check back later.',
     },
     generating: {
       title: 'Protocol Running',
