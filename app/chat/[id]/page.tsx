@@ -31,6 +31,17 @@ export default function ChatPage() {
   const [activeLine, setActiveLine] = useState<number | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
+  // The drawer's popup is portaled outside the md:hidden wrapper, so hiding the
+  // trigger does not hide an open drawer. Close it when the viewport reaches md.
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setIsDrawerOpen(false);
+    };
+    desktop.addEventListener('change', onChange);
+    return () => desktop.removeEventListener('change', onChange);
+  }, []);
+
   const [sessionStartTime] = useState(() =>
     new Date().toLocaleTimeString(undefined, {
       hour: '2-digit',
