@@ -30,6 +30,10 @@ _Avoid_: Artifact data, raw string, lyric chunk
 The final synthesized document produced by the protocol, containing stanza translations, linguistic/cultural interpretations, and interactive chat context.
 _Avoid_: Output payload, report data, response JSON
 
+**Owner**:
+The signed-in user whose Intake started the Protocol that produced an Analysis Report. Anyone with the report's link can read it, but only the Owner sees and continues its chat and can rerun the Protocol.
+_Avoid_: Author, creator, generic "user" when the owner is meant
+
 **Corpus Inspector**:
 The slide-over drawer interface on the Analysis Report that allows inspection of the source verse selection, live filtering, and in-situ idiom definitions.
 _Avoid_: Sidebar, popup modal, lyrics box
