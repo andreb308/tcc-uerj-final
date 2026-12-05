@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createReportAction,
   getAllReportsAction,
+  getPublicReportAction,
   getReportAction,
   saveChatHistoryAction,
   updateReportAction,
@@ -64,6 +65,85 @@ describe('getReportAction (Get for Owner)', () => {
     const { id } = await seedReport({ userId: OWNER, chatHistory });
 
     expect(await getReportAction(id)).toBeNull();
+  });
+});
+
+describe('getPublicReportAction (Get shared)', () => {
+  const chatHistory = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Oi' }] }];
+
+  it('returns the report without chat history to an anonymous visitor', async () => {
+    const { id } = await seedReport({ userId: OWNER, artist: 'Gal Costa', chatHistory });
+
+    const report = await getPublicReportAction(id);
+
+    expect(report).toMatchObject({ id, userId: OWNER, artist: 'Gal Costa', chatHistory: null });
+  });
+
+  it('returns the report without chat history to a signed-in user who is not the Owner', async () => {
+    const { id } = await seedReport({ userId: OWNER, artist: 'Gal Costa', chatHistory });
+    signInAs(OTHER_USER);
+
+    const report = await getPublicReportAction(id);
+
+    expect(report).toMatchObject({ id, userId: OWNER, artist: 'Gal Costa', chatHistory: null });
+  });
+
+  it('returns chat history to the Owner', async () => {
+    const { id } = await seedReport({ userId: OWNER, artist: 'Gal Costa', chatHistory });
+    signInAs(OWNER);
+
+    const report = await getPublicReportAction(id);
+
+    expect(report).toMatchObject({ id, userId: OWNER, artist: 'Gal Costa', chatHistory });
+  });
+
+  it('returns nothing for an unknown ID', async () => {
+    await seedReport({ id: 'known', userId: OWNER });
+    signInAs(OWNER);
+
+    expect(await getPublicReportAction('unknown')).toBeNull();
+  });
+});
+
+describe('saveChatHistoryAction', () => {
+  const savedHistory = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Oi' }] }];
+  const newHistory = [
+    ...savedHistory,
+    { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'Olá!' }] },
+  ];
+
+  it('saves chat history for the Owner', async () => {
+    const { id } = await seedReport({ userId: OWNER, chatHistory: savedHistory });
+    signInAs(OWNER);
+
+    expect(await saveChatHistoryAction(id, newHistory)).toEqual({ success: true });
+
+    expect(await getReportAction(id)).toMatchObject({ chatHistory: newHistory });
+  });
+
+  it('fails for a signed-in user who is not the Owner, leaving the stored history unchanged', async () => {
+    const { id } = await seedReport({ userId: OWNER, chatHistory: savedHistory });
+    signInAs(OTHER_USER);
+
+    expect(await saveChatHistoryAction(id, newHistory)).toEqual({ success: false });
+
+    signInAs(OWNER);
+    expect(await getReportAction(id)).toMatchObject({ chatHistory: savedHistory });
+  });
+
+  it('fails for an anonymous caller, leaving the stored history unchanged', async () => {
+    const { id } = await seedReport({ userId: OWNER, chatHistory: savedHistory });
+
+    expect(await saveChatHistoryAction(id, newHistory)).toEqual({ success: false });
+
+    signInAs(OWNER);
+    expect(await getReportAction(id)).toMatchObject({ chatHistory: savedHistory });
+  });
+
+  it('fails for an unknown ID', async () => {
+    signInAs(OWNER);
+
+    expect(await saveChatHistoryAction('unknown', newHistory)).toEqual({ success: false });
   });
 });
 

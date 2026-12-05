@@ -185,8 +185,9 @@ export async function saveChatHistoryAction(
 }
 
 /**
- * Retrieves a report record by ID for public viewing.
- * Omit chat history to prevent leak.
+ * Get shared: retrieves a report record by ID for anyone with its link.
+ * Chat history is included only for the Owner and stripped for everyone else,
+ * signed in or not.
  */
 export async function getPublicReportAction(id: string): Promise<ReportRecord | null> {
   try {
@@ -197,16 +198,8 @@ export async function getPublicReportAction(id: string): Promise<ReportRecord | 
 
     if (!report) return null;
 
-    // Zero out chat history for public view if not logged in
-    if (!userId) {
-      const publicReport = {
-        ...report,
-        chatHistory: null,
-      };
-      return reportRecordSchema.parse(publicReport);
-    }
-
-    return reportRecordSchema.parse(report);
+    const isOwner = userId != null && report.userId === userId;
+    return reportRecordSchema.parse(isOwner ? report : { ...report, chatHistory: null });
   } catch (err) {
     return null;
   }
