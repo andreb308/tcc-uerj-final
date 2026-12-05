@@ -2,7 +2,7 @@
 // Shared system prompt for the Cultural Data Analyst / Computational Musicologist
 // ---------------------------------------------------------------------------
 // Used by:
-//   - POST /api/report/[id] (structured report generation)
+//   - lib/report-generator.ts (structured report generation, run by startReportGenerationAction)
 //   - POST /api/chat        (conversational mode, optionally seeded with report context)
 // ---------------------------------------------------------------------------
 

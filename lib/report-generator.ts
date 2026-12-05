@@ -36,7 +36,7 @@ export const reportGenerator: ReportGenerator = {
         targetLanguage: '${report.targetLanguage}',
         artifactData: ${JSON.stringify(report.artifactData)},`,
       tools: {
-        //@ts-expect-error
+        // @ts-expect-error -- the OpenRouter provider tool type does not match the AI SDK ToolSet type
         web_search: openrouter.tools.webSearch({ needsApproval: false }),
       },
       system: REPORT_SYSTEM_PROMPT,
