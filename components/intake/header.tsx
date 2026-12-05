@@ -3,6 +3,7 @@
 import { FloppyDiskIcon } from '@phosphor-icons/react';
 import { useUtcTime } from '@/hooks/use-utc-time';
 import { SignInButton, SignUpButton, Show, UserButton } from '@clerk/nextjs';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 
 export function Header() {
   const localTimeString = useUtcTime();
@@ -10,6 +11,7 @@ export function Header() {
   return (
     <header className="flex h-14 sm:h-16 shrink-0 items-center justify-between border-b border-border bg-background px-3 sm:px-6">
       <div className="flex items-center gap-2 min-w-0">
+        <SidebarTrigger className="md:hidden shrink-0 cursor-pointer" />
         <FloppyDiskIcon className="size-4 shrink-0 text-foreground" weight="bold" />
         <h1 className="font-display text-sm sm:text-lg font-bold uppercase tracking-tight text-foreground truncate">
           SEMANT_OS [v.1.0]
