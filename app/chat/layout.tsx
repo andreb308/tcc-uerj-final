@@ -2,7 +2,7 @@
 
 import { TerminalIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
-import { useUtcTime } from '@/hooks/use-utc-time';
+import { useLocalTime } from '@/hooks/use-local-time';
 import { SignInButton, Show, UserButton } from '@clerk/nextjs';
 
 export default function ChatLayout({
@@ -10,7 +10,7 @@ export default function ChatLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const utcString = useUtcTime();
+  const localTimeString = useLocalTime();
 
   return (
     <div className="font-mono text-ink antialiased h-screen flex flex-col selection:bg-[#FFFF00] selection:text-ink bg-paper">
@@ -24,12 +24,12 @@ export default function ChatLayout({
           </h2>
         </Link>
         <div className="flex items-center gap-4">
-          <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+          <span className="hidden sm:inline font-mono text-xs uppercase tracking-widest text-muted-foreground">
             Session Active
           </span>
-          <div className="bg-ink text-paper px-3 py-1 rounded-sm">
+          <div className="hidden sm:block whitespace-nowrap bg-ink text-paper px-3 py-1 rounded-sm">
             <span className="font-mono text-xs font-semibold" suppressHydrationWarning>
-              {utcString} UTC
+              {localTimeString}
             </span>
           </div>
 
