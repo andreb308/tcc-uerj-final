@@ -19,8 +19,9 @@ import {
   SheetTrigger,
   SheetDescription,
 } from '@/components/ui/sheet';
-import { HoverCard, HoverCardTrigger, HoverCardContent } from '@/components/ui/hover-card';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 // ---------------------------------------------------------------------------
 // Types & Parsing
@@ -87,8 +88,144 @@ export function parseLyrics(rawLyrics: string): ParsedLyricLine[] {
 }
 
 // ---------------------------------------------------------------------------
-// Highlighted Lyric Text with Native HoverCard for Idiom Definitions
+// Highlighted Lyric Text with Idiom Definition Popovers
 // ---------------------------------------------------------------------------
+
+interface IdiomRange {
+  start: number;
+  end: number;
+  idiom: Idiom;
+}
+
+/** Every non-overlapping idiom occurrence in `text`, earliest first; the longer term wins a tie. */
+function findIdiomRanges(text: string, idioms: Idiom[]): IdiomRange[] {
+  const lower = text.toLowerCase();
+  const candidates: IdiomRange[] = [];
+
+  for (const idiom of idioms) {
+    const term = idiom.term?.toLowerCase();
+    if (!term) continue;
+    let from = 0;
+    let idx = lower.indexOf(term, from);
+    while (idx !== -1) {
+      candidates.push({ start: idx, end: idx + term.length, idiom });
+      from = idx + term.length;
+      idx = lower.indexOf(term, from);
+    }
+  }
+
+  candidates.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+
+  const ranges: IdiomRange[] = [];
+  let cursor = 0;
+  for (const candidate of candidates) {
+    if (candidate.start >= cursor) {
+      ranges.push(candidate);
+      cursor = candidate.end;
+    }
+  }
+  return ranges;
+}
+
+/** Wraps every case-insensitive occurrence of `query` in `text` with a <mark>. */
+function highlightQuery(text: string, query: string, keyPrefix: string): React.ReactNode[] {
+  if (!query) return [text];
+
+  const lowerQuery = query.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let remaining = text;
+  let keyIdx = 0;
+
+  while (remaining) {
+    const matchIdx = remaining.toLowerCase().indexOf(lowerQuery);
+    if (matchIdx === -1) {
+      parts.push(remaining);
+      break;
+    }
+    if (matchIdx > 0) parts.push(remaining.slice(0, matchIdx));
+    parts.push(
+      <mark
+        key={`${keyPrefix}-match-${keyIdx++}`}
+        className="bg-alert/25 text-alert font-bold px-1 rounded-xs border border-alert/40"
+      >
+        {remaining.slice(matchIdx, matchIdx + query.length)}
+      </mark>
+    );
+    remaining = remaining.slice(matchIdx + query.length);
+  }
+  return parts;
+}
+
+function IdiomDefinition({
+  idiom,
+  lineNumber,
+  isTargeted,
+  children,
+}: {
+  idiom: Idiom;
+  lineNumber?: string;
+  isTargeted: boolean;
+  children: React.ReactNode;
+}) {
+  // Hover previews the definition; a press (tap, click, Enter/Space) pins it open until
+  // the next press, an outside press or Escape. Base UI alone would let a click on a
+  // hover-opened card close it, so the pin is tracked here.
+  const [open, setOpen] = React.useState(false);
+  const [pinned, setPinned] = React.useState(false);
+
+  const handleOpenChange = (nextOpen: boolean, details: { reason: string }) => {
+    if (details.reason === 'trigger-press') {
+      const pin = !pinned;
+      setPinned(pin);
+      setOpen(pin);
+      return;
+    }
+    if (details.reason === 'trigger-hover' && pinned) return;
+    if (!nextOpen) setPinned(false);
+    setOpen(nextOpen);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        openOnHover
+        delay={150}
+        closeDelay={100}
+        className={cn(
+          'group/idiom-trigger relative inline-flex items-center gap-1 font-bold underline decoration-alert decoration-2 underline-offset-3 px-1 py-0.5 rounded-none cursor-pointer transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ink',
+          isTargeted
+            ? 'bg-alert text-white shadow-[2px_2px_0px_0px_black] scale-105 animate-pulse'
+            : 'bg-alert/15 text-ink hover:bg-alert hover:text-white hover:shadow-[2px_2px_0px_0px_black] data-popup-open:bg-alert data-popup-open:text-white'
+        )}
+      >
+        <span>{children}</span>
+        <span
+          aria-hidden="true"
+          className="text-[9px] opacity-70 group-hover/idiom-trigger:opacity-100 uppercase tracking-tighter"
+        >
+          [?]
+        </span>
+      </PopoverTrigger>
+
+      <PopoverContent
+        side="top"
+        align="center"
+        sideOffset={6}
+        className="w-64 sm:w-72 gap-0 p-2.5 bg-paper border-2 border-ink shadow-[4px_4px_0px_0px_black] text-ink z-60 rounded-none font-mono text-xs"
+      >
+        <div className="flex items-center justify-between gap-1.5 mb-1.5 pb-1 border-b border-ink/20 text-alert font-bold uppercase text-[11px]">
+          <span>{idiom.term}</span>
+          {lineNumber && (
+            <span className="text-[9px] text-muted-foreground font-mono font-normal">
+              L.{lineNumber}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-ink/90 leading-relaxed">{idiom.definition}</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function HighlightedLyricText({
   text,
@@ -105,102 +242,33 @@ export function HighlightedLyricText({
 }) {
   if (!text) return null;
 
-  // 1. Search Query Filter Highlight
-  if (filterQuery.trim() && text.toLowerCase().includes(filterQuery.toLowerCase())) {
-    const query = filterQuery.toLowerCase();
-    const parts: React.ReactNode[] = [];
-    let remaining = text;
-    let keyIdx = 0;
+  // Search highlighting and idiom definitions compose: a search never hides a definition.
+  const query = filterQuery.trim() ? filterQuery : '';
+  const target = highlightedTerm.toLowerCase();
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
 
-    while (remaining) {
-      const lower = remaining.toLowerCase();
-      const matchIdx = lower.indexOf(query);
-      if (matchIdx === -1) {
-        parts.push(remaining);
-        break;
-      }
-      if (matchIdx > 0) {
-        parts.push(remaining.slice(0, matchIdx));
-      }
-      parts.push(
-        <mark
-          key={`match-${keyIdx++}`}
-          className="bg-alert/25 text-alert font-bold px-1 rounded-xs border border-alert/40"
-        >
-          {remaining.slice(matchIdx, matchIdx + query.length)}
-        </mark>
-      );
-      remaining = remaining.slice(matchIdx + query.length);
+  findIdiomRanges(text, idioms).forEach((range, i) => {
+    if (range.start > cursor) {
+      nodes.push(...highlightQuery(text.slice(cursor, range.start), query, `text-${i}`));
     }
-
-    return <span className="break-words">{parts}</span>;
+    nodes.push(
+      <IdiomDefinition
+        key={`idiom-${i}`}
+        idiom={range.idiom}
+        lineNumber={lineNumber}
+        isTargeted={!!target && range.idiom.term.toLowerCase() === target}
+      >
+        {highlightQuery(text.slice(range.start, range.end), query, `idiom-${i}`)}
+      </IdiomDefinition>
+    );
+    cursor = range.end;
+  });
+  if (cursor < text.length) {
+    nodes.push(...highlightQuery(text.slice(cursor), query, 'tail'));
   }
 
-  // 2. Idiom Matching & HoverCard Rendering
-  const matchedIdioms = idioms.filter(
-    (idiom) => idiom.term && text.toLowerCase().includes(idiom.term.toLowerCase())
-  );
-
-  if (matchedIdioms.length === 0) {
-    return <span className="break-words">{text}</span>;
-  }
-
-  // Find the primary idiom match in this line
-  const idiom = matchedIdioms[0];
-  const lower = text.toLowerCase();
-  const matchIdx = lower.indexOf(idiom.term.toLowerCase());
-
-  if (matchIdx === -1) {
-    return <span className="break-words">{text}</span>;
-  }
-
-  const before = text.slice(0, matchIdx);
-  const match = text.slice(matchIdx, matchIdx + idiom.term.length);
-  const after = text.slice(matchIdx + idiom.term.length);
-
-  const isTermTargeted =
-    highlightedTerm && idiom.term.toLowerCase() === highlightedTerm.toLowerCase();
-
-  return (
-    <span className="break-words">
-      {before}
-      <HoverCard>
-        <HoverCardTrigger
-          className={cn(
-            'group/idiom-trigger relative inline-flex items-center gap-1 font-bold underline decoration-alert decoration-2 underline-offset-3 px-1 py-0.5 rounded-none cursor-pointer transition-all duration-150',
-            isTermTargeted
-              ? 'bg-alert text-white shadow-[2px_2px_0px_0px_black] scale-105 animate-pulse'
-              : 'bg-alert/15 text-ink hover:bg-alert hover:text-white hover:shadow-[2px_2px_0px_0px_black]'
-          )}
-        >
-          <span>{match}</span>
-          <span className="text-[9px] opacity-70 group-hover/idiom-trigger:opacity-100 uppercase tracking-tighter">
-            [?]
-          </span>
-        </HoverCardTrigger>
-
-        <HoverCardContent
-          side="top"
-          align="center"
-          sideOffset={6}
-          className="w-64 sm:w-72 p-2.5 bg-paper border-2 border-ink shadow-[4px_4px_0px_0px_black] text-ink z-60 rounded-none animate-in fade-in zoom-in-95 font-mono text-xs"
-        >
-          <div className="flex items-center justify-between gap-1.5 mb-1.5 pb-1 border-b border-ink/20 text-alert font-bold uppercase text-[11px]">
-            <span>{idiom.term}</span>
-            {lineNumber && (
-              <span className="text-[9px] text-muted-foreground font-mono font-normal">
-                L.{lineNumber}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-ink/90 leading-relaxed">
-            {idiom.definition}
-          </p>
-        </HoverCardContent>
-      </HoverCard>
-      {after}
-    </span>
-  );
+  return <span className="break-words">{nodes}</span>;
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +292,12 @@ export function LyricsInspectorSheet({
 }) {
   const [internalOpen, setInternalOpen] = React.useState(false);
   const [filter, setFilter] = React.useState('');
-  const [copied, setCopied] = React.useState(false);
+  const [copyStatus, setCopyStatus] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const copyResetTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  // Desktop keeps Sections 02 and 03 usable while the inspector is open (ADR 0006);
+  // on mobile the sheet covers the screen, so it stays modal.
+  const isMobile = useIsMobile();
 
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : internalOpen;
@@ -237,21 +310,52 @@ export function LyricsInspectorSheet({
     return lines.filter((l) => l.text.toLowerCase().includes(filter.toLowerCase()));
   }, [lines, filter]);
 
-  // When activeIdiomTerm changes and is truthy, auto-open and clear any conflicting filter
-  React.useEffect(() => {
-    if (activeIdiomTerm) {
-      setFilter('');
-    }
-  }, [activeIdiomTerm]);
+  // A newly focused idiom clears any search that could hide its line.
+  const [prevIdiomTerm, setPrevIdiomTerm] = React.useState(activeIdiomTerm);
+  if (prevIdiomTerm !== activeIdiomTerm) {
+    setPrevIdiomTerm(activeIdiomTerm);
+    if (activeIdiomTerm) setFilter('');
+  }
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(report.artifactData);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  // Bring the focused idiom's first line into view and focus it once the sheet has rendered
+  // (and again whenever another idiom is chosen while it stays open).
+  React.useEffect(() => {
+    if (!isOpen || !activeIdiomTerm) return;
+    let frame = 0;
+    let attempts = 0;
+    const focusLine = () => {
+      const line = listRef.current?.querySelector<HTMLElement>('[data-active-idiom-line="true"]');
+      if (line) {
+        line.scrollIntoView({ block: 'center' });
+        line.focus({ preventScroll: true });
+      } else if (attempts++ < 30) {
+        frame = requestAnimationFrame(focusLine);
+      }
+    };
+    frame = requestAnimationFrame(focusLine);
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, activeIdiomTerm]);
+
+  React.useEffect(() => () => clearTimeout(copyResetTimer.current), []);
+
+  const handleCopy = async () => {
+    clearTimeout(copyResetTimer.current);
+    try {
+      await navigator.clipboard.writeText(report.artifactData);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+    copyResetTimer.current = setTimeout(() => setCopyStatus('idle'), 2000);
   };
 
   return (
-    <Sheet open={isOpen} onOpenChange={setOpen}>
+    <Sheet
+      open={isOpen}
+      onOpenChange={setOpen}
+      modal={isMobile}
+      disablePointerDismissal={!isMobile}
+    >
       <SheetTrigger
         className={cn(
           'group inline-flex items-center gap-2 border-2 border-ink bg-background px-3 sm:px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider transition-all duration-150 hover:bg-ink hover:text-paper hover:shadow-[4px_4px_0px_0px_black] active:translate-y-0.5 cursor-pointer',
@@ -267,6 +371,11 @@ export function LyricsInspectorSheet({
 
       <SheetContent
         side="left"
+        showOverlay={isMobile}
+        // Opening from Section 03 lands focus on the idiom's line instead of the search box.
+        initialFocus={() =>
+          listRef.current?.querySelector<HTMLElement>('[data-active-idiom-line="true"]') ?? true
+        }
         className="w-full sm:max-w-md md:max-w-lg p-0 bg-paper border-r-2 border-ink text-ink flex flex-col h-full rounded-none shadow-[8px_0px_0px_0px_black]"
       >
         {/* Accessibility Headings */}
@@ -387,9 +496,10 @@ export function LyricsInspectorSheet({
               <button
                 type="button"
                 onClick={() => setFilter('')}
+                aria-label="Clear lyrics search"
                 className="text-muted-foreground hover:text-ink cursor-pointer"
               >
-                <XIcon className="size-3" />
+                <XIcon className="size-3" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -399,14 +509,19 @@ export function LyricsInspectorSheet({
             onClick={handleCopy}
             className="flex items-center gap-1.5 border border-ink bg-paper px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-wider hover:bg-ink hover:text-paper transition-colors cursor-pointer shrink-0 shadow-[2px_2px_0px_0px_black] active:translate-y-0.5"
           >
-            {copied ? (
+            {copyStatus === 'copied' ? (
               <>
-                <CheckIcon className="size-3.5 text-green-600" />
-                <span>Copied</span>
+                <CheckIcon className="size-3.5 text-green-600" aria-hidden="true" />
+                <span aria-live="polite">Copied</span>
+              </>
+            ) : copyStatus === 'failed' ? (
+              <>
+                <XIcon className="size-3.5 text-alert" aria-hidden="true" />
+                <span aria-live="polite">Copy failed</span>
               </>
             ) : (
               <>
-                <CopyIcon className="size-3.5" />
+                <CopyIcon className="size-3.5" aria-hidden="true" />
                 <span>Copy</span>
               </>
             )}
@@ -415,7 +530,7 @@ export function LyricsInspectorSheet({
 
         {/* Scrollable Lyrics List */}
         <ScrollArea className="flex-1 min-h-0 bg-paper">
-          <div className="p-4 font-mono text-xs flex flex-col gap-2">
+          <div ref={listRef} className="p-4 font-mono text-xs flex flex-col gap-2">
             {filteredLines.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground">
                 No matching lines found for &quot;{filter}&quot;
@@ -429,8 +544,10 @@ export function LyricsInspectorSheet({
                 return (
                   <div
                     key={idx}
+                    data-active-idiom-line={lineContainsActiveIdiom ? 'true' : undefined}
+                    tabIndex={lineContainsActiveIdiom ? -1 : undefined}
                     className={cn(
-                      'p-2.5 flex items-start gap-3 border transition-all rounded-none',
+                      'p-2.5 flex items-start gap-3 border transition-all rounded-none outline-none focus-visible:ring-2 focus-visible:ring-ink',
                       lineContainsActiveIdiom
                         ? 'border-alert bg-alert/10 shadow-[3px_3px_0px_0px_rgba(242,59,13,0.3)]'
                         : 'border-transparent hover:border-ink/20 hover:bg-black/5',
@@ -461,7 +578,7 @@ export function LyricsInspectorSheet({
         {/* Footer */}
         <div className="p-3 border-t border-ink bg-paper-dim flex items-center justify-between text-xs font-mono shrink-0">
           <span className="text-muted-foreground">
-            💡 Hover over any highlighted term to view definition
+            💡 Hover or tap a highlighted term to view its definition
           </span>
           <span className="font-bold">
             {filteredLines.length} lines
