@@ -14,6 +14,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import type { ReportRecord } from '@/lib/schemas/report';
 import { getAllReportsAction } from '@/app/actions/report';
@@ -38,6 +39,7 @@ function formatUptime(start: number) {
 export function AppSidebar() {
   const [uptime, setUptime] = useState('142:04:11');
   const pathname = usePathname();
+  const { isMobile, setOpenMobile } = useSidebar();
   const [limit, setLimit] = useState(8);
 
   const { data: reports = [], isPlaceholderData } = useQuery<ReportRecord[]>({
@@ -71,7 +73,10 @@ export function AppSidebar() {
 
 
   return (
-    <Sidebar collapsible="none" className="h-full border-r border-border">
+    <Sidebar
+      collapsible={isMobile ? 'offcanvas' : 'none'}
+      className="hidden md:flex h-full border-r border-border"
+    >
       {/* Navigation */}
       <SidebarContent className="">
         <SidebarGroup className="p-0">
@@ -88,7 +93,7 @@ export function AppSidebar() {
                     <SidebarMenuItem key={report.id}>
                       <SidebarMenuButton
                         render={
-                          <Link href={`/report/${report.id}`}>
+                          <Link href={`/report/${report.id}`} onClick={() => setOpenMobile(false)}>
                             {report.albumCover?.small ? (
                               <img
                                 src={report.albumCover.small}
