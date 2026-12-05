@@ -10,6 +10,7 @@ import {
   type CreateReportInput,
 } from '@/app/actions/report';
 import { TargetLanguage, type ReportData } from '@/lib/schemas/report';
+import { GENERATION_STALE_AFTER_MS } from '@/lib/report-generation-timing';
 import {
   GENERATED_REPORT,
   OTHER_USER,
@@ -325,8 +326,57 @@ describe('startReportGenerationAction (Start generation)', () => {
     expect(await getReportAction(id)).toMatchObject({ status: 'complete', reportData: existing });
   });
 
+  it('records when the run was claimed', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'pending' });
+    signInAs(OWNER);
+    const before = Date.now();
+
+    const result = await startReportGenerationAction(id);
+
+    const startedAt = (await getReportAction(id))?.generationStartedAt;
+    expect(result).toMatchObject({ ok: true });
+    expect(startedAt).toBeInstanceOf(Date);
+    expect(startedAt!.getTime()).toBeGreaterThanOrEqual(before - 1_000);
+    expect(startedAt!.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('restarts a generating report whose run was claimed longer ago than a run can last', async () => {
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'generating',
+      generationStartedAt: new Date(Date.now() - GENERATION_STALE_AFTER_MS - 60_000),
+    });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toMatchObject({ ok: true, report: { status: 'complete' } });
+    expect(await getReportAction(id)).toMatchObject({
+      status: 'complete',
+      reportData: GENERATED_REPORT,
+    });
+  });
+
+  it('does not let a non-Owner restart a stale generating report', async () => {
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'generating',
+      generationStartedAt: new Date(Date.now() - GENERATION_STALE_AFTER_MS - 60_000),
+    });
+    signInAs(OTHER_USER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toEqual({ ok: false, reason: 'not-owner' });
+    expect(generatorCalls()).toEqual([]);
+  });
+
   it('refuses a report that is already generating', async () => {
-    const { id } = await seedReport({ userId: OWNER, status: 'generating' });
+    const { id } = await seedReport({
+      userId: OWNER,
+      status: 'generating',
+      generationStartedAt: new Date(Date.now() - 60_000),
+    });
     signInAs(OWNER);
 
     const result = await startReportGenerationAction(id);

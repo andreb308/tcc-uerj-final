@@ -113,6 +113,7 @@ export const reportRecordSchema = z.object({
   reportData: reportDataSchema.nullable(),
   chatHistory: z.any().nullable().optional(),
   createdAt: z.date(),
+  generationStartedAt: z.date().nullable().optional(),
 });
 
 export type ReportRecord = z.infer<typeof reportRecordSchema>;

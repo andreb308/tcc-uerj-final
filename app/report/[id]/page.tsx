@@ -20,6 +20,7 @@ import { useAuth } from '@clerk/nextjs';
 
 import type { ReportData, ReportRecord } from '@/lib/schemas/report';
 import { startReportGenerationAction } from '@/app/actions/report';
+import { isGenerationStale } from '@/lib/report-generation-timing';
 import { Modal, ModalBody, ModalContent, ModalTrigger } from '@/components/ui/animated-modal';
 import {
   LyricsInspectorSheet,
@@ -40,7 +41,7 @@ export default function ReportPage() {
   const queryClient = useQueryClient();
 
   // Read-only shared view. Opening a report never starts the Protocol by itself.
-  const { data: report } = useSuspenseQuery<ReportRecord>({
+  const { data: report, dataUpdatedAt } = useSuspenseQuery<ReportRecord>({
     queryKey: ['report', id],
     queryFn: async () => {
       const res = await fetch(`/api/report/${id}`);
@@ -50,8 +51,16 @@ export default function ReportPage() {
       return res.json();
     },
     refetchOnWindowFocus: false,
-    refetchInterval: (query) => (isInProgress(query.state.data?.status) ? 5000 : false),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data && isInProgress(data.status) && !isGenerationStale(data) ? 5000 : false;
+    },
   });
+
+  // A run killed mid-way (timeout or crash) leaves the report `generating`; once its claim is
+  // older than any run can last, the Owner may rerun it. Judged at the last fetch, which polling
+  // keeps current while the report is generating.
+  const isStalled = isGenerationStale(report, dataUpdatedAt);
 
   const isOwner = isLoaded && !!clientUserId && clientUserId === report.userId;
 
@@ -81,15 +90,15 @@ export default function ReportPage() {
     }
   }, [shouldAutoStart, startGeneration]);
 
-  if (generation.isPending || report.status === 'generating') {
+  if (generation.isPending || (report.status === 'generating' && !isStalled)) {
     return <ReportProtocolState report={report} state="generating" />;
   }
 
-  if (report.status === 'error') {
+  if (report.status === 'error' || isStalled) {
     return (
       <ReportProtocolState
         report={report}
-        state="error"
+        state={isStalled ? 'stalled' : 'error'}
         onRerun={isOwner ? () => generation.mutate() : undefined}
       />
     );
@@ -110,7 +119,8 @@ export default function ReportPage() {
 
 /**
  * Shown while an Analysis Report has no contents to display: waiting for the Protocol, running
- * it, or after it failed. Only the Owner is offered a rerun from `error`.
+ * it, after it failed, or after a run was cut off without finishing. Only the Owner is offered a
+ * rerun from `error` or `stalled`.
  */
 function ReportProtocolState({
   report,
@@ -118,7 +128,7 @@ function ReportProtocolState({
   onRerun,
 }: {
   report: ReportRecord;
-  state: 'pending' | 'generating' | 'error';
+  state: 'pending' | 'generating' | 'error' | 'stalled';
   onRerun?: () => void;
 }) {
   const copy = {
@@ -128,7 +138,13 @@ function ReportProtocolState({
     },
     generating: {
       title: 'Protocol Running',
-      body: 'The analysis is being generated. This can take up to a minute.',
+      body: 'The analysis is being generated. This can take a few minutes.',
+    },
+    stalled: {
+      title: 'Protocol Interrupted',
+      body: onRerun
+        ? 'The last run stopped before finishing. You can run the Protocol again.'
+        : 'The last run stopped before finishing.',
     },
     error: {
       title: 'Protocol Failed',
@@ -142,7 +158,7 @@ function ReportProtocolState({
     <main className="grow flex flex-col items-center justify-center w-full max-w-[1400px] mx-auto p-8">
       <div
         className="w-full max-w-xl border border-ink bg-background shadow-panel p-8 font-mono text-center flex flex-col items-center gap-4"
-        role={state === 'error' ? 'alert' : 'status'}
+        role={state === 'error' || state === 'stalled' ? 'alert' : 'status'}
         aria-live="polite"
       >
         <span className="text-xs uppercase tracking-widest text-muted-foreground">
@@ -152,7 +168,7 @@ function ReportProtocolState({
           {report.trackTitle} {'//'} {report.artist}
         </h1>
         <div className="flex items-center gap-2">
-          {state === 'error' ? (
+          {state === 'error' || state === 'stalled' ? (
             <WarningIcon className="size-5 text-alert" weight="bold" aria-hidden="true" />
           ) : (
             <CircleNotchIcon
@@ -164,7 +180,7 @@ function ReportProtocolState({
           <h2
             className={cn(
               'text-lg font-bold uppercase',
-              state === 'error' ? 'text-alert' : 'text-foreground'
+              state === 'error' || state === 'stalled' ? 'text-alert' : 'text-foreground'
             )}
           >
             {copy.title}

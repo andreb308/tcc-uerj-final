@@ -12,6 +12,7 @@ import { ReportStatus } from '@/generated/prisma/enums';
 import { Prisma } from '@/generated/prisma/client';
 import { auth } from '@clerk/nextjs/server';
 import { reportGenerator } from '@/lib/report-generator';
+import { staleGenerationCutoff } from '@/lib/report-generation-timing';
 
 // ---------------------------------------------------------------------------
 // Form data accepted by createReportAction
@@ -239,7 +240,8 @@ export type StartReportGenerationResult =
 
 /**
  * Owner only. Runs the Protocol for an Analysis Report that has no contents yet, or whose
- * status is `error`; refuses reports that are complete or already generating.
+ * status is `error`, or that was left `generating` by a run that was killed (its claim is older
+ * than GENERATION_STALE_AFTER_MS); refuses reports that are complete or still generating.
  * Sets `generating`, calls the AI generator, then stores the contents and sets `complete`.
  * If generation fails the report ends in `error` rather than staying `generating`.
  */
@@ -254,14 +256,27 @@ export async function startReportGenerationAction(
 
   // Claim the report in one conditional write, so two concurrent starts (two tabs, a double
   // render) can't both run the Protocol: only the first one finds it still startable.
+  // A `generating` report is startable again once its claim is stale: the run that claimed it
+  // was killed (timeout or crash) and can no longer finish (lib/report-generation-timing.ts).
   const claimed = await prisma.report.updateMany({
     where: {
       id,
       userId,
-      status: { not: 'generating' },
-      OR: [{ reportData: { equals: Prisma.DbNull } }, { status: 'error' }],
+      OR: [
+        {
+          status: { not: 'generating' },
+          OR: [{ reportData: { equals: Prisma.DbNull } }, { status: 'error' }],
+        },
+        {
+          status: 'generating',
+          OR: [
+            { generationStartedAt: null },
+            { generationStartedAt: { lt: staleGenerationCutoff() } },
+          ],
+        },
+      ],
     },
-    data: { status: 'generating' },
+    data: { status: 'generating', generationStartedAt: new Date() },
   });
   if (claimed.count === 0) {
     return { ok: false, reason: 'not-startable' };

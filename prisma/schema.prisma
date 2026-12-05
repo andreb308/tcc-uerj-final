@@ -8,18 +8,21 @@ datasource db {
 }
 
 model Report {
-  id             String       @id @default(cuid())
+  id                  String       @id @default(cuid())
   /// Clerk user ID of the Owner. Required, with no default: every Analysis Report has an Owner.
-  userId         String
-  status         ReportStatus @default(pending)
-  artist         String
-  trackTitle     String
-  targetLanguage String
-  artifactData   String       @db.Text
-  albumCover     Json?        @db.JsonB
-  reportData     Json?        @db.JsonB
-  chatHistory    Json?        @db.JsonB
-  createdAt      DateTime     @default(now())
+  userId              String
+  status              ReportStatus @default(pending)
+  artist              String
+  trackTitle          String
+  targetLanguage      String
+  artifactData        String       @db.Text
+  albumCover          Json?        @db.JsonB
+  reportData          Json?        @db.JsonB
+  chatHistory         Json?        @db.JsonB
+  createdAt           DateTime     @default(now())
+  /// When the current or last Protocol run claimed the report (set together with `generating`).
+  /// A `generating` report whose run started too long ago was killed and may be restarted.
+  generationStartedAt DateTime?
 
   @@map("reports")
 }
