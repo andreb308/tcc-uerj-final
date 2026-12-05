@@ -4,6 +4,7 @@ import {
   getAllReportsAction,
   getPublicReportAction,
   getReportAction,
+  lookUpReportForOwnerAction,
   saveChatHistoryAction,
   startReportGenerationAction,
   updateReportAction,
@@ -77,6 +78,37 @@ describe('getReportAction (Get for Owner)', () => {
     const { id } = await seedReport({ userId: OWNER, chatHistory });
 
     expect(await getReportAction(id)).toBeNull();
+  });
+});
+
+describe('lookUpReportForOwnerAction (Get for Owner, with the refusal reason)', () => {
+  it('returns the full record, chat history included, to the Owner', async () => {
+    const { id } = await seedReport({ userId: OWNER, chatHistory: [{ role: 'user', content: 'oi' }] });
+    signInAs(OWNER);
+
+    expect(await lookUpReportForOwnerAction(id)).toMatchObject({
+      ok: true,
+      report: { id, chatHistory: [{ role: 'user', content: 'oi' }] },
+    });
+  });
+
+  it.each([
+    ['an anonymous caller', () => signOut(), 'signed-out'],
+    ['a signed-in user who is not the Owner', () => signInAs(OTHER_USER), 'not-owner'],
+  ])('refuses %s', async (_caller, actAs, reason) => {
+    const { id } = await seedReport({ userId: OWNER });
+    actAs();
+
+    expect(await lookUpReportForOwnerAction(id)).toEqual({ ok: false, reason });
+  });
+
+  it('says an unknown ID is not found', async () => {
+    signInAs(OWNER);
+
+    expect(await lookUpReportForOwnerAction('does-not-exist')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
   });
 });
 

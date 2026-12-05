@@ -71,6 +71,25 @@ export async function getReportAction(id: string): Promise<ReportRecord | null> 
   return reportRecordSchema.parse(report);
 }
 
+export type OwnerReportLookup =
+  | { ok: true; report: ReportRecord }
+  | { ok: false; reason: 'signed-out' | 'not-found' | 'not-owner' };
+
+/**
+ * Get for Owner, with the reason when it's refused, so an HTTP caller (the chat API) can answer
+ * 401, 404 or 403. Returns the full record, chat history included, only to its Owner.
+ */
+export async function lookUpReportForOwnerAction(id: string): Promise<OwnerReportLookup> {
+  const { userId } = await auth();
+  if (!userId) return { ok: false, reason: 'signed-out' };
+
+  const report = await prisma.report.findUnique({ where: { id } });
+  if (!report) return { ok: false, reason: 'not-found' };
+  if (report.userId !== userId) return { ok: false, reason: 'not-owner' };
+
+  return { ok: true, report: reportRecordSchema.parse(report) };
+}
+
 /**
  * Merges partial data into an existing record.
  * Commonly used to persist the final AI output after streaming completes.
