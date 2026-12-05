@@ -410,12 +410,21 @@ export default function ReportPage() {
                             isSelected ? 'text-white' : 'group-hover:text-alert'
                           )}
                         >
-                          <div className="flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleIdiomRowClick(idiom.term);
+                            }}
+                            aria-label={`Inspect "${idiom.term}" in the lyrics`}
+                            aria-pressed={isSelected}
+                            className="flex w-full items-center justify-between gap-1 text-left font-bold cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+                          >
                             <span>{idiom.term}</span>
-                            <span className="text-[10px] opacity-60 group-hover:opacity-100 font-mono">
+                            <span aria-hidden="true" className="text-[10px] opacity-60 group-hover:opacity-100 font-mono">
                               ⇥
                             </span>
-                          </div>
+                          </button>
                         </td>
                         <td
                           className={cn(
