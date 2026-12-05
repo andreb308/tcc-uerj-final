@@ -5,13 +5,16 @@ import { runPrismaCli } from './prisma-cli';
 // Starts a dedicated, in-memory `prisma dev` server for the test run and applies the
 // migrations to it. It uses its own name and ports, so it never touches a developer's
 // `prisma dev` instance (default ports 51213-51216), let alone production.
+// Set TEST_DB_PORT_BASE to run several test suites at once (e.g. in parallel worktrees):
+// each run uses four consecutive ports starting there.
+const PORT_BASE = Number(process.env.TEST_DB_PORT_BASE ?? 51313);
 const TEST_SERVER = {
-  name: 'semantos-test',
+  name: PORT_BASE === 51313 ? 'semantos-test' : `semantos-test-${PORT_BASE}`,
   persistenceMode: 'stateless',
-  port: 51313,
-  databasePort: 51314,
-  shadowDatabasePort: 51315,
-  streamsPort: 51316,
+  port: PORT_BASE,
+  databasePort: PORT_BASE + 1,
+  shadowDatabasePort: PORT_BASE + 2,
+  streamsPort: PORT_BASE + 3,
 } as const;
 
 declare module 'vitest' {
