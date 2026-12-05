@@ -4,20 +4,21 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 model Report {
   id             String       @id @default(cuid())
-  userId         String       @default("legacy-user")
+  /// Clerk user ID of the Owner. Required, with no default: every Analysis Report has an Owner.
+  userId         String
   status         ReportStatus @default(pending)
   artist         String
   trackTitle     String
   targetLanguage String
   artifactData   String       @db.Text
-  albumCover     Json?
-  reportData     Json?
-  chatHistory    Json?
+  albumCover     Json?        @db.JsonB
+  reportData     Json?        @db.JsonB
+  chatHistory    Json?        @db.JsonB
   createdAt      DateTime     @default(now())
 
   @@map("reports")
