@@ -66,7 +66,7 @@ export async function POST(req: Request) {
       model: openrouter.chat('google/gemini-3.1-flash-lite'),
       messages: await convertToModelMessages(messages || []),
       tools: {
-        //@ts-expect-error
+        // @ts-expect-error The OpenRouter provider types its server-side web search tool against an older AI SDK Tool shape (inputSchema: FlexibleSchema<unknown> vs never).
         web_search: openrouter.tools.webSearch({ needsApproval: false }),
       },
       system: systemPrompt,
@@ -85,10 +85,11 @@ export async function POST(req: Request) {
     });
 
     return result.toUIMessageStreamResponse({ sendReasoning: true });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error in chat route:', JSON.stringify(error));
+    const details = error instanceof Error ? error.message : String(error);
     return new Response(
-      JSON.stringify({ error: 'Internal server error', details: error.message }),
+      JSON.stringify({ error: 'Internal server error', details }),
       {
         status: 500,
         headers: { 'Content-Type': 'application/json' },
