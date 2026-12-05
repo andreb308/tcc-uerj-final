@@ -147,6 +147,15 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  /* Sheets, drawers and popovers are interactive overlays: never print them over the document. */
+  [data-slot='sheet-overlay'],
+  [data-slot='sheet-content'],
+  [data-slot='drawer-overlay'],
+  [data-slot='drawer-content'],
+  [data-slot='popover-content'],
+  [data-slot='hover-card-content'] {
+    display: none !important;
+  }
 }
 
 /* Clerk Variable overrides with higher specificity and proximity */
