@@ -109,7 +109,7 @@ export default function ReportPage() {
       <CompleteReport
         report={report}
         reportData={report.reportData}
-        canChat={isLoaded && !!clientUserId}
+        canChat={isOwner}
       />
     );
   }
