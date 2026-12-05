@@ -10,4 +10,4 @@ Canonical label vocabulary (needs-triage, needs-info, ready-for-agent, ready-for
 
 ### Domain docs
 
-Single-context repository layout (`CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
+Single-context repository layout (`GLOSSARY.md` + `docs/adr/`). See `docs/agents/domain.md`.
