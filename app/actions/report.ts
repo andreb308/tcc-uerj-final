@@ -284,7 +284,12 @@ export async function startReportGenerationAction(
       OR: [
         {
           status: { not: 'generating' },
-          OR: [{ reportData: { equals: Prisma.DbNull } }, { status: 'error' }],
+          // "No contents yet" is SQL NULL or a JSON `null` value (e.g. from a restore).
+          OR: [
+            { reportData: { equals: Prisma.DbNull } },
+            { reportData: { equals: Prisma.JsonNull } },
+            { status: 'error' },
+          ],
         },
         {
           status: 'generating',

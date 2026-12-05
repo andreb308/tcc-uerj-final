@@ -10,6 +10,7 @@ import {
   updateReportAction,
   type CreateReportInput,
 } from '@/app/actions/report';
+import { Prisma } from '@/generated/prisma/client';
 import { TargetLanguage, type ReportData } from '@/lib/schemas/report';
 import { GENERATION_STALE_AFTER_MS } from '@/lib/report-generation-timing';
 import {
@@ -305,6 +306,16 @@ describe('startReportGenerationAction (Start generation)', () => {
         artifactData: 'Amou daquela vez como se fosse a última',
       },
     ]);
+  });
+
+  it('runs the Protocol on a pending report whose contents are a JSON null', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'pending', reportData: Prisma.JsonNull });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toMatchObject({ ok: true, report: { status: 'complete' } });
+    expect(await getReportAction(id)).toMatchObject({ reportData: GENERATED_REPORT });
   });
 
   it('leaves the report in error, without contents, when the generator fails', async () => {
