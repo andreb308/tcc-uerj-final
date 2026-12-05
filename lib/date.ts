@@ -14,8 +14,8 @@ export function formatLocalTime(date: Date): string {
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 }
 
-export function getLocalTimezoneOffset(): string {
-  const offsetMinutes = -new Date().getTimezoneOffset();
+export function getLocalTimezoneOffset(date: Date = new Date()): string {
+  const offsetMinutes = -date.getTimezoneOffset();
   const sign = offsetMinutes >= 0 ? '+' : '-';
   const absOffset = Math.abs(offsetMinutes);
   const hours = String(Math.floor(absOffset / 60)).padStart(2, '0');
