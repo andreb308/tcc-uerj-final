@@ -20,5 +20,5 @@ We adopt **Semant_OS** (alternatively written as **SemantOS**) as the official c
 ## Consequences
 
 - All customer-facing UI, documentation, headers, and metadata will refer to the platform as **Semant_OS**.
-- The canonical domain glossary in `CONTEXT.md` explicitly lists `Semant_OS` as the primary project title.
+- The canonical domain glossary in `GLOSSARY.md` explicitly lists `Semant_OS` as the primary project title.
 - Legacy placeholders (`tcc-uerj-final`, generic `app`) are strictly avoided in branding contexts.
