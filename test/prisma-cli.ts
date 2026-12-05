@@ -20,9 +20,14 @@ export function assertLocalDatabaseUrl(url: string): void {
  * Must stay async: the test `prisma dev` server runs inside the Vitest process, so a
  * synchronous child process would block it and the CLI could never connect.
  * DIRECT_URL and DATABASE_URL are set explicitly, so they win over anything a `.env` file
- * would load (dotenv never overrides variables that are already set).
+ * would load (dotenv never overrides variables that are already set). SHADOW_DATABASE_URL is only
+ * set when `shadowDatabaseUrl` is given (commands that replay migrations on a shadow database).
  */
-export async function runPrismaCli(args: string[], databaseUrl: string): Promise<string> {
+export async function runPrismaCli(
+  args: string[],
+  databaseUrl: string,
+  { shadowDatabaseUrl }: { shadowDatabaseUrl?: string } = {}
+): Promise<string> {
   assertLocalDatabaseUrl(databaseUrl);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -30,6 +35,10 @@ export async function runPrismaCli(args: string[], databaseUrl: string): Promise
     DATABASE_URL: databaseUrl,
   };
   delete env.SHADOW_DATABASE_URL;
+  if (shadowDatabaseUrl) {
+    assertLocalDatabaseUrl(shadowDatabaseUrl);
+    env.SHADOW_DATABASE_URL = shadowDatabaseUrl;
+  }
   const { stdout } = await promisify(execFile)(PRISMA_BIN, args, {
     cwd: ROOT,
     env,

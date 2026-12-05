@@ -28,6 +28,24 @@ describe('database', () => {
     await expect(diff).resolves.toMatch(/No difference detected/);
   });
 
+  it('replays every migration on an empty shadow database, as `prisma migrate dev` does', async () => {
+    const diff = runPrismaCli(
+      [
+        'migrate',
+        'diff',
+        '--from-migrations',
+        'prisma/migrations',
+        '--to-schema',
+        'prisma/schema.prisma',
+        '--exit-code',
+      ],
+      inject('databaseUrl'),
+      { shadowDatabaseUrl: inject('shadowDatabaseUrl') }
+    );
+
+    await expect(diff).resolves.toMatch(/No difference detected/);
+  });
+
   it('rejects an Analysis Report without an Owner', async () => {
     await expect(
       testDb.$executeRaw`
@@ -37,15 +55,32 @@ describe('database', () => {
     ).rejects.toThrow(/userId/);
   });
 
-  it('has row-level security enabled on reports, with no policies (ADR 0007)', async () => {
-    const [table] = await testDb.$queryRaw<{ rls: boolean }[]>`
-      SELECT relrowsecurity AS rls FROM pg_class WHERE oid = 'public.reports'::regclass
-    `;
-    const policies = await testDb.$queryRaw<{ policyname: string }[]>`
-      SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'reports'
+  // Every table in `public` is exposed through Supabase's Data API, Prisma's migration history
+  // included, and the Supabase security advisor flags any of them without RLS.
+  it.each(['reports', '_prisma_migrations'])(
+    'has row-level security enabled on %s, with no policies (ADR 0007)',
+    async (tablename) => {
+      const [table] = await testDb.$queryRaw<{ rls: boolean }[]>`
+        SELECT c.relrowsecurity AS rls FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = ${tablename}
+      `;
+      const policies = await testDb.$queryRaw<{ policyname: string }[]>`
+        SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = ${tablename}
+      `;
+
+      expect(table.rls).toBe(true);
+      expect(policies).toEqual([]);
+    }
+  );
+
+  it('has row-level security enabled on every table in public', async () => {
+    const withoutRls = await testDb.$queryRaw<{ relname: string }[]>`
+      SELECT c.relname FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
     `;
 
-    expect(table.rls).toBe(true);
-    expect(policies).toEqual([]);
+    expect(withoutRls).toEqual([]);
   });
 });

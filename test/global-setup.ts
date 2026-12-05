@@ -20,6 +20,8 @@ const TEST_SERVER = {
 declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;
+    /** The test server's shadow database, for `prisma migrate dev`-style replays. */
+    shadowDatabaseUrl: string;
   }
 }
 
@@ -32,6 +34,7 @@ export async function setup(project: TestProject) {
   await runPrismaCli(['migrate', 'deploy'], databaseUrl);
 
   project.provide('databaseUrl', databaseUrl);
+  project.provide('shadowDatabaseUrl', server.shadowDatabase.connectionString);
 }
 
 export async function teardown() {
