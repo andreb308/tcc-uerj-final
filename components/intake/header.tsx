@@ -1,12 +1,12 @@
 'use client';
 
 import { FloppyDiskIcon } from '@phosphor-icons/react';
-import { useUtcTime } from '@/hooks/use-utc-time';
+import { useLocalTime } from '@/hooks/use-local-time';
 import { SignInButton, SignUpButton, Show, UserButton } from '@clerk/nextjs';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 
 export function Header() {
-  const localTimeString = useUtcTime();
+  const localTimeString = useLocalTime();
 
   return (
     <header className="flex h-14 sm:h-16 shrink-0 items-center justify-between border-b border-border bg-background px-3 sm:px-6">
