@@ -206,24 +206,23 @@ export async function saveChatHistoryAction(
 }
 
 /**
- * Get shared: retrieves a report record by ID for anyone with its link.
+ * Get shared: retrieves a report record by ID for anyone with its link, or `null` if there is
+ * no report with that ID.
  * Chat history is included only for the Owner and stripped for everyone else,
  * signed in or not.
  */
 export async function getPublicReportAction(id: string): Promise<ReportRecord | null> {
-  try {
-    const { userId } = await auth();
-    const report = await prisma.report.findUnique({
-      where: { id },
-    });
+  // Only a missing report is `null`. Database or parsing errors propagate, so the report
+  // endpoint answers 500 rather than a misleading 404.
+  const { userId } = await auth();
+  const report = await prisma.report.findUnique({
+    where: { id },
+  });
 
-    if (!report) return null;
+  if (!report) return null;
 
-    const isOwner = userId != null && report.userId === userId;
-    return reportRecordSchema.parse(isOwner ? report : { ...report, chatHistory: null });
-  } catch {
-    return null;
-  }
+  const isOwner = userId != null && report.userId === userId;
+  return reportRecordSchema.parse(isOwner ? report : { ...report, chatHistory: null });
 }
 
 /**

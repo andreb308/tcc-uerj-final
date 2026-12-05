@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/report/[id]/route';
-import { OTHER_USER, OWNER, generatorCalls, seedReport, signInAs } from '@/test/helpers';
+import { OTHER_USER, OWNER, generatorCalls, seedReport, signInAs, testDb } from '@/test/helpers';
 
 function getReport(id: string) {
   return GET(new Request(`http://localhost/api/report/${id}`), {
@@ -45,5 +45,15 @@ describe('GET /api/report/[id]', () => {
     const res = await getReport('does-not-exist');
 
     expect(res.status).toBe(404);
+  });
+
+  it('returns 500, not 404, when the database fails', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'complete' });
+    vi.spyOn(testDb.report, 'findUnique').mockRejectedValue(new Error('connection terminated'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await getReport(id);
+
+    expect(res.status).toBe(500);
   });
 });
