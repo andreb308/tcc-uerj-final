@@ -81,9 +81,8 @@ export async function updateReportAction(
   const { userId } = await auth();
   if (!userId) return null;
 
-  // Prisma requires we explicitly type json payloads.
   // In our schema, reportData is an object that matches ReportData, which Prisma accepts as JsonValue.
-  const dataToUpdate: any = { ...partial };
+  const dataToUpdate = { ...partial } as Prisma.ReportUpdateInput;
 
   try {
     const existing = await prisma.report.findUnique({
@@ -100,7 +99,7 @@ export async function updateReportAction(
     });
 
     return reportRecordSchema.parse(updated);
-  } catch (err) {
+  } catch {
     // Return null if record not found or other update issue
     return null;
   }
@@ -131,7 +130,7 @@ export async function setReportStatusAction(
     });
 
     return reportRecordSchema.parse(updated);
-  } catch (err) {
+  } catch {
     return null;
   }
 }
@@ -178,7 +177,7 @@ export async function saveChatHistoryAction(
 
     await prisma.report.update({
       where: { id: reportId },
-      data: { chatHistory: chatHistory as any },
+      data: { chatHistory: chatHistory as Prisma.InputJsonValue },
     });
     return { success: true };
   } catch {
@@ -187,8 +186,9 @@ export async function saveChatHistoryAction(
 }
 
 /**
- * Retrieves a report record by ID for public viewing.
- * Omit chat history to prevent leak.
+ * Get shared: retrieves a report record by ID for anyone with its link.
+ * Chat history is included only for the Owner and stripped for everyone else,
+ * signed in or not.
  */
 export async function getPublicReportAction(id: string): Promise<ReportRecord | null> {
   try {
@@ -199,17 +199,9 @@ export async function getPublicReportAction(id: string): Promise<ReportRecord | 
 
     if (!report) return null;
 
-    // Zero out chat history for public view if not logged in
-    if (!userId) {
-      const publicReport = {
-        ...report,
-        chatHistory: null,
-      };
-      return reportRecordSchema.parse(publicReport);
-    }
-
-    return reportRecordSchema.parse(report);
-  } catch (err) {
+    const isOwner = userId != null && report.userId === userId;
+    return reportRecordSchema.parse(isOwner ? report : { ...report, chatHistory: null });
+  } catch {
     return null;
   }
 }
