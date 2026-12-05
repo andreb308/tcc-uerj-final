@@ -4,11 +4,22 @@ import {
   getAllReportsAction,
   getReportAction,
   saveChatHistoryAction,
+  startReportGenerationAction,
   updateReportAction,
   type CreateReportInput,
 } from '@/app/actions/report';
 import { TargetLanguage, type ReportData } from '@/lib/schemas/report';
-import { OTHER_USER, OWNER, seedReport, signInAs, signOut, testDb } from '@/test/helpers';
+import {
+  GENERATED_REPORT,
+  OTHER_USER,
+  OWNER,
+  generatorCalls,
+  seedReport,
+  signInAs,
+  signOut,
+  stubGeneratorFailure,
+  testDb,
+} from '@/test/helpers';
 
 const intake: CreateReportInput = {
   artist: 'Caetano Veloso',
@@ -155,5 +166,93 @@ describe('JSON fields', () => {
       FROM reports WHERE id = ${id}
     `;
     expect(stored).toEqual({ albumCover: 'object', reportData: 'object', chatHistory: 'array' });
+  });
+});
+
+describe('startReportGenerationAction (Start generation)', () => {
+  it('runs the Protocol for the Owner on a pending report, which ends complete with contents stored', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'pending' });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toMatchObject({
+      ok: true,
+      report: { id, status: 'complete', reportData: GENERATED_REPORT },
+    });
+    expect(await getReportAction(id)).toMatchObject({
+      status: 'complete',
+      reportData: GENERATED_REPORT,
+    });
+    expect(generatorCalls()).toEqual([
+      {
+        artist: 'Chico Buarque',
+        trackTitle: 'Construção',
+        targetLanguage: 'ENGLISH',
+        artifactData: 'Amou daquela vez como se fosse a última',
+      },
+    ]);
+  });
+
+  it('leaves the report in error, without contents, when the generator fails', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'pending' });
+    signInAs(OWNER);
+    stubGeneratorFailure();
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toMatchObject({ ok: false, reason: 'generation-failed' });
+    expect(await getReportAction(id)).toMatchObject({ status: 'error', reportData: null });
+  });
+
+  it('lets the Owner rerun the Protocol from error', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'error' });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toMatchObject({ ok: true, report: { status: 'complete' } });
+    expect(await getReportAction(id)).toMatchObject({
+      status: 'complete',
+      reportData: GENERATED_REPORT,
+    });
+  });
+
+  it.each([
+    ['a signed-in user who is not the Owner', () => signInAs(OTHER_USER)],
+    ['an anonymous caller', () => signOut()],
+  ])('refuses %s and leaves the report unchanged', async (_caller, actAs) => {
+    const { id } = await seedReport({ userId: OWNER, status: 'pending' });
+    actAs();
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toEqual({ ok: false, reason: 'not-owner' });
+    expect(generatorCalls()).toEqual([]);
+    signInAs(OWNER);
+    expect(await getReportAction(id)).toMatchObject({ status: 'pending', reportData: null });
+  });
+
+  it('refuses a complete report and keeps its contents', async () => {
+    const existing = { ...GENERATED_REPORT, id: 'existing-contents' };
+    const { id } = await seedReport({ userId: OWNER, status: 'complete', reportData: existing });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toEqual({ ok: false, reason: 'not-startable' });
+    expect(generatorCalls()).toEqual([]);
+    expect(await getReportAction(id)).toMatchObject({ status: 'complete', reportData: existing });
+  });
+
+  it('refuses a report that is already generating', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'generating' });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toEqual({ ok: false, reason: 'not-startable' });
+    expect(generatorCalls()).toEqual([]);
+    expect(await getReportAction(id)).toMatchObject({ status: 'generating', reportData: null });
   });
 });

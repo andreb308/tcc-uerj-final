@@ -9,7 +9,9 @@ import {
   type AlbumCover,
 } from '@/lib/schemas/report';
 import { ReportStatus } from '@/generated/prisma/enums';
+import { Prisma } from '@/generated/prisma/client';
 import { auth } from '@clerk/nextjs/server';
+import { reportGenerator } from '@/lib/report-generator';
 
 // ---------------------------------------------------------------------------
 // Form data accepted by createReportAction
@@ -233,4 +235,65 @@ export async function getChatSessionAction(id: string): Promise<ReportRecord | n
   }
 
   return reportRecordSchema.parse(report);
+}
+
+// ---------------------------------------------------------------------------
+// Start generation (runs the Protocol)
+// ---------------------------------------------------------------------------
+export type StartReportGenerationResult =
+  | { ok: true; report: ReportRecord }
+  | { ok: false; reason: 'not-owner' | 'not-startable' }
+  | { ok: false; reason: 'generation-failed'; report: ReportRecord };
+
+/**
+ * Owner only. Runs the Protocol for an Analysis Report that has no contents yet, or whose
+ * status is `error`; refuses reports that are complete or already generating.
+ * Sets `generating`, calls the AI generator, then stores the contents and sets `complete`.
+ * If generation fails the report ends in `error` rather than staying `generating`.
+ */
+export async function startReportGenerationAction(
+  id: string
+): Promise<StartReportGenerationResult> {
+  const { userId } = await auth();
+  const report = await prisma.report.findUnique({ where: { id } });
+  if (!userId || !report || report.userId !== userId) {
+    return { ok: false, reason: 'not-owner' };
+  }
+
+  // Claim the report in one conditional write, so two concurrent starts (two tabs, a double
+  // render) can't both run the Protocol: only the first one finds it still startable.
+  const claimed = await prisma.report.updateMany({
+    where: {
+      id,
+      userId,
+      status: { not: 'generating' },
+      OR: [{ reportData: { equals: Prisma.DbNull } }, { status: 'error' }],
+    },
+    data: { status: 'generating' },
+  });
+  if (claimed.count === 0) {
+    return { ok: false, reason: 'not-startable' };
+  }
+
+  try {
+    const reportData = await reportGenerator.generate({
+      artist: report.artist,
+      trackTitle: report.trackTitle,
+      targetLanguage: report.targetLanguage as TargetLanguage,
+      artifactData: report.artifactData,
+    });
+
+    const completed = await prisma.report.update({
+      where: { id },
+      data: { reportData, status: 'complete' },
+    });
+    return { ok: true, report: reportRecordSchema.parse(completed) };
+  } catch (err) {
+    console.error(`Protocol failed for report ${id}:`, err);
+    const failed = await prisma.report.update({
+      where: { id },
+      data: { status: 'error' },
+    });
+    return { ok: false, reason: 'generation-failed', report: reportRecordSchema.parse(failed) };
+  }
 }
