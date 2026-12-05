@@ -7,3 +7,7 @@ const databaseUrl = inject('databaseUrl');
 assertLocalDatabaseUrl(databaseUrl);
 process.env.DATABASE_URL = databaseUrl;
 process.env.DIRECT_URL = databaseUrl;
+
+// Tests must never reach the AI provider, even through code that bypasses the stubbed report
+// generator. Drop any provider key inherited from the developer's shell.
+delete process.env.OPENROUTER_API_KEY;
