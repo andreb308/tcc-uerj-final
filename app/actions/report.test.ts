@@ -376,6 +376,17 @@ describe('startReportGenerationAction (Start generation)', () => {
     expect(await getReportAction(id)).toMatchObject({ status: 'complete', reportData: existing });
   });
 
+  it('refuses a complete report even when its contents are missing', async () => {
+    const { id } = await seedReport({ userId: OWNER, status: 'complete' });
+    signInAs(OWNER);
+
+    const result = await startReportGenerationAction(id);
+
+    expect(result).toEqual({ ok: false, reason: 'not-startable' });
+    expect(generatorCalls()).toEqual([]);
+    expect(await getReportAction(id)).toMatchObject({ status: 'complete', reportData: null });
+  });
+
   it('records when the run was claimed', async () => {
     const { id } = await seedReport({ userId: OWNER, status: 'pending' });
     signInAs(OWNER);

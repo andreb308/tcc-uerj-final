@@ -282,14 +282,15 @@ export async function startReportGenerationAction(
       userId,
       OR: [
         {
-          status: { not: 'generating' },
-          // "No contents yet" is SQL NULL or a JSON `null` value (e.g. from a restore).
+          // A pending report with no contents yet: SQL NULL or a JSON `null` value (e.g. from a
+          // restore). A complete report is never claimed, even if its contents are missing.
+          status: 'pending',
           OR: [
             { reportData: { equals: Prisma.DbNull } },
             { reportData: { equals: Prisma.JsonNull } },
-            { status: 'error' },
           ],
         },
+        { status: 'error' },
         {
           status: 'generating',
           OR: [

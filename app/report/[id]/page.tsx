@@ -94,7 +94,11 @@ export default function ReportPage() {
     return <ReportProtocolState report={report} state="generating" />;
   }
 
-  if (report.status === 'error' || isStalled) {
+  // The start request itself failed (network, server error) before the report was claimed: it
+  // is still pending, so offer the Owner a retry instead of waiting on it forever.
+  const startFailed = isOwner && report.status === 'pending' && generation.isError;
+
+  if (report.status === 'error' || isStalled || startFailed) {
     return (
       <ReportProtocolState
         report={report}
