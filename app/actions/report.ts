@@ -9,7 +9,10 @@ import {
   type AlbumCover,
 } from '@/lib/schemas/report';
 import { ReportStatus } from '@/generated/prisma/enums';
+import { Prisma } from '@/generated/prisma/client';
 import { auth } from '@clerk/nextjs/server';
+import { reportGenerator } from '@/lib/report-generator';
+import { staleGenerationCutoff } from '@/lib/report-generation-timing';
 
 // ---------------------------------------------------------------------------
 // Form data accepted by createReportAction
@@ -68,6 +71,25 @@ export async function getReportAction(id: string): Promise<ReportRecord | null> 
   return reportRecordSchema.parse(report);
 }
 
+export type OwnerReportLookup =
+  | { ok: true; report: ReportRecord }
+  | { ok: false; reason: 'signed-out' | 'not-found' | 'not-owner' };
+
+/**
+ * Get for Owner, with the reason when it's refused, so an HTTP caller (the chat API) can answer
+ * 401, 404 or 403. Returns the full record, chat history included, only to its Owner.
+ */
+export async function lookUpReportForOwnerAction(id: string): Promise<OwnerReportLookup> {
+  const { userId } = await auth();
+  if (!userId) return { ok: false, reason: 'signed-out' };
+
+  const report = await prisma.report.findUnique({ where: { id } });
+  if (!report) return { ok: false, reason: 'not-found' };
+  if (report.userId !== userId) return { ok: false, reason: 'not-owner' };
+
+  return { ok: true, report: reportRecordSchema.parse(report) };
+}
+
 /**
  * Merges partial data into an existing record.
  * Commonly used to persist the final AI output after streaming completes.
@@ -79,9 +101,8 @@ export async function updateReportAction(
   const { userId } = await auth();
   if (!userId) return null;
 
-  // Prisma requires we explicitly type json payloads.
   // In our schema, reportData is an object that matches ReportData, which Prisma accepts as JsonValue.
-  const dataToUpdate: any = { ...partial };
+  const dataToUpdate = { ...partial } as Prisma.ReportUpdateInput;
 
   try {
     const existing = await prisma.report.findUnique({
@@ -98,7 +119,7 @@ export async function updateReportAction(
     });
 
     return reportRecordSchema.parse(updated);
-  } catch (err) {
+  } catch {
     // Return null if record not found or other update issue
     return null;
   }
@@ -129,7 +150,7 @@ export async function setReportStatusAction(
     });
 
     return reportRecordSchema.parse(updated);
-  } catch (err) {
+  } catch {
     return null;
   }
 }
@@ -176,7 +197,7 @@ export async function saveChatHistoryAction(
 
     await prisma.report.update({
       where: { id: reportId },
-      data: { chatHistory: chatHistory as any },
+      data: { chatHistory: chatHistory as Prisma.InputJsonValue },
     });
     return { success: true };
   } catch {
@@ -185,31 +206,23 @@ export async function saveChatHistoryAction(
 }
 
 /**
- * Retrieves a report record by ID for public viewing.
- * Omit chat history to prevent leak.
+ * Get shared: retrieves a report record by ID for anyone with its link, or `null` if there is
+ * no report with that ID.
+ * Chat history is included only for the Owner and stripped for everyone else,
+ * signed in or not.
  */
 export async function getPublicReportAction(id: string): Promise<ReportRecord | null> {
-  try {
-    const { userId } = await auth();
-    const report = await prisma.report.findUnique({
-      where: { id },
-    });
+  // Only a missing report is `null`. Database or parsing errors propagate, so the report
+  // endpoint answers 500 rather than a misleading 404.
+  const { userId } = await auth();
+  const report = await prisma.report.findUnique({
+    where: { id },
+  });
 
-    if (!report) return null;
+  if (!report) return null;
 
-    // Zero out chat history for public view if not logged in
-    if (!userId) {
-      const publicReport = {
-        ...report,
-        chatHistory: null,
-      };
-      return reportRecordSchema.parse(publicReport);
-    }
-
-    return reportRecordSchema.parse(report);
-  } catch (err) {
-    return null;
-  }
+  const isOwner = userId != null && report.userId === userId;
+  return reportRecordSchema.parse(isOwner ? report : { ...report, chatHistory: null });
 }
 
 /**
@@ -233,4 +246,85 @@ export async function getChatSessionAction(id: string): Promise<ReportRecord | n
   }
 
   return reportRecordSchema.parse(report);
+}
+
+// ---------------------------------------------------------------------------
+// Start generation (runs the Protocol)
+// ---------------------------------------------------------------------------
+export type StartReportGenerationResult =
+  | { ok: true; report: ReportRecord }
+  | { ok: false; reason: 'not-owner' | 'not-startable' }
+  | { ok: false; reason: 'generation-failed'; report: ReportRecord };
+
+/**
+ * Owner only. Runs the Protocol for an Analysis Report that has no contents yet, or whose
+ * status is `error`, or that was left `generating` by a run that was killed (its claim is older
+ * than GENERATION_STALE_AFTER_MS); refuses reports that are complete or still generating.
+ * Sets `generating`, calls the AI generator, then stores the contents and sets `complete`.
+ * If generation fails the report ends in `error` rather than staying `generating`.
+ */
+export async function startReportGenerationAction(
+  id: string
+): Promise<StartReportGenerationResult> {
+  const { userId } = await auth();
+  const report = await prisma.report.findUnique({ where: { id } });
+  if (!userId || !report || report.userId !== userId) {
+    return { ok: false, reason: 'not-owner' };
+  }
+
+  // Claim the report in one conditional write, so two concurrent starts (two tabs, a double
+  // render) can't both run the Protocol: only the first one finds it still startable.
+  // A `generating` report is startable again once its claim is stale: the run that claimed it
+  // was killed (timeout or crash) and can no longer finish (lib/report-generation-timing.ts).
+  const claimed = await prisma.report.updateMany({
+    where: {
+      id,
+      userId,
+      OR: [
+        {
+          // A pending report with no contents yet: SQL NULL or a JSON `null` value (e.g. from a
+          // restore). A complete report is never claimed, even if its contents are missing.
+          status: 'pending',
+          OR: [
+            { reportData: { equals: Prisma.DbNull } },
+            { reportData: { equals: Prisma.JsonNull } },
+          ],
+        },
+        { status: 'error' },
+        {
+          status: 'generating',
+          OR: [
+            { generationStartedAt: null },
+            { generationStartedAt: { lt: staleGenerationCutoff() } },
+          ],
+        },
+      ],
+    },
+    data: { status: 'generating', generationStartedAt: new Date() },
+  });
+  if (claimed.count === 0) {
+    return { ok: false, reason: 'not-startable' };
+  }
+
+  try {
+    const reportData = await reportGenerator.generate({
+      artist: report.artist,
+      trackTitle: report.trackTitle,
+      targetLanguage: report.targetLanguage as TargetLanguage,
+      artifactData: report.artifactData,
+    });
+
+    const completed = await prisma.report.update({
+      where: { id },
+      data: { reportData, status: 'complete' },
+    });
+    return { ok: true, report: reportRecordSchema.parse(completed) };
+  } catch (err) {
+    console.error(`Protocol failed for report ${id}:`, err);
+    const failed = await prisma.report.update({
+      where: { id },
+      data: { status: 'error' },
+    });
+    return { ok: false, reason: 'generation-failed', report: reportRecordSchema.parse(failed) };
+  }
 }

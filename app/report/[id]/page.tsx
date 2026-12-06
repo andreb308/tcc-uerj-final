@@ -2,20 +2,25 @@
 
 import * as React from 'react';
 import {
+  ArrowClockwiseIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ChatCircleDotsIcon,
+  CircleNotchIcon,
   FingerprintIcon,
   ScrollIcon,
   SidebarSimpleIcon,
   SparkleIcon,
+  WarningIcon,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useAuth } from '@clerk/nextjs';
 
-import type { ReportRecord } from '@/lib/schemas/report';
+import type { ReportData, ReportRecord } from '@/lib/schemas/report';
+import { startReportGenerationAction } from '@/app/actions/report';
+import { isGenerationStale } from '@/lib/report-generation-timing';
 import { Modal, ModalBody, ModalContent, ModalTrigger } from '@/components/ui/animated-modal';
 import {
   LyricsInspectorSheet,
@@ -26,10 +31,10 @@ import { cn } from '@/lib/utils';
 export default function ReportPage() {
   const { id } = useParams<{ id: string }>();
   const { isLoaded, userId: clientUserId } = useAuth();
-  const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
-  const [activeIdiomTerm, setActiveIdiomTerm] = React.useState<string>('');
+  const queryClient = useQueryClient();
 
-  const { data: report } = useSuspenseQuery<ReportRecord>({
+  // Read-only shared view. Opening a report never starts the Protocol by itself.
+  const { data: report, dataUpdatedAt } = useSuspenseQuery<ReportRecord>({
     queryKey: ['report', id],
     queryFn: async () => {
       const res = await fetch(`/api/report/${id}`);
@@ -39,13 +44,189 @@ export default function ReportPage() {
       return res.json();
     },
     refetchOnWindowFocus: false,
+    // Poll only while a newer state is on its way: a run is in progress, or the Owner's own
+    // pending report is about to start. Nothing starts a pending report for anyone else, so
+    // other viewers don't poll it.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data || isGenerationStale(data)) return false;
+      const viewerIsOwner = isLoaded && !!clientUserId && clientUserId === data.userId;
+      const awaitingNewState =
+        data.status === 'generating' || (data.status === 'pending' && viewerIsOwner);
+      return awaitingNewState ? 5000 : false;
+    },
   });
 
-  if (!report || !report.reportData) {
-    throw new Error('Report analysis data is incomplete or missing.');
+  // A run killed mid-way (timeout or crash) leaves the report `generating`; once its claim is
+  // older than any run can last, the Owner may rerun it. Judged at the last fetch, which polling
+  // keeps current while the report is generating.
+  const isStalled = isGenerationStale(report, dataUpdatedAt);
+
+  const isOwner = isLoaded && !!clientUserId && clientUserId === report.userId;
+
+  // Owner only: the server refuses everyone else, and reports that are complete or generating.
+  const generation = useMutation({
+    mutationFn: () => startReportGenerationAction(id),
+    onSuccess: (result) => {
+      if ('report' in result) {
+        queryClient.setQueryData(['report', id], result.report);
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['report', id] });
+      }
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['report', id] });
+    },
+  });
+
+  // The Owner's newly created report runs the Protocol as soon as they open it.
+  const shouldAutoStart = isOwner && report.status === 'pending' && !report.reportData;
+  const autoStarted = React.useRef(false);
+  const { mutate: startGeneration } = generation;
+  React.useEffect(() => {
+    if (shouldAutoStart && !autoStarted.current) {
+      autoStarted.current = true;
+      startGeneration();
+    }
+  }, [shouldAutoStart, startGeneration]);
+
+  if (generation.isPending || (report.status === 'generating' && !isStalled)) {
+    return <ReportProtocolState report={report} state="generating" />;
   }
 
-  const reportData = report.reportData;
+  // The start request itself failed (network, server error) before the report was claimed: it
+  // is still pending, so offer the Owner a retry instead of waiting on it forever.
+  const startFailed = isOwner && report.status === 'pending' && generation.isError;
+
+  if (report.status === 'error' || isStalled || startFailed) {
+    return (
+      <ReportProtocolState
+        report={report}
+        state={isStalled ? 'stalled' : 'error'}
+        onRerun={isOwner ? () => generation.mutate() : undefined}
+      />
+    );
+  }
+
+  if (report.status === 'complete' && report.reportData) {
+    return (
+      <CompleteReport
+        report={report}
+        reportData={report.reportData}
+        canChat={isOwner}
+      />
+    );
+  }
+
+  return <ReportProtocolState report={report} state="pending" />;
+}
+
+/**
+ * Shown while an Analysis Report has no contents to display: waiting for the Protocol, running
+ * it, after it failed, or after a run was cut off without finishing. Only the Owner is offered a
+ * rerun from `error` or `stalled`.
+ */
+function ReportProtocolState({
+  report,
+  state,
+  onRerun,
+}: {
+  report: ReportRecord;
+  state: 'pending' | 'generating' | 'error' | 'stalled';
+  onRerun?: () => void;
+}) {
+  const copy = {
+    pending: {
+      title: 'Awaiting Protocol',
+      body: 'This Analysis Report has not been generated yet. Check back later.',
+    },
+    generating: {
+      title: 'Protocol Running',
+      body: 'The analysis is being generated. This can take a few minutes.',
+    },
+    stalled: {
+      title: 'Protocol Interrupted',
+      body: onRerun
+        ? 'The last run stopped before finishing. You can run the Protocol again.'
+        : 'The last run stopped before finishing.',
+    },
+    error: {
+      title: 'Protocol Failed',
+      body: onRerun
+        ? 'The analysis could not be generated. You can run the Protocol again.'
+        : 'The analysis could not be generated.',
+    },
+  }[state];
+
+  return (
+    <main className="grow flex flex-col items-center justify-center w-full max-w-[1400px] mx-auto p-8">
+      <div
+        className="w-full max-w-xl border border-ink bg-background shadow-panel p-8 font-mono text-center flex flex-col items-center gap-4"
+        role={state === 'error' || state === 'stalled' ? 'alert' : 'status'}
+        aria-live="polite"
+      >
+        <span className="text-xs uppercase tracking-widest text-muted-foreground">
+          Analysis_Report // {report.id}
+        </span>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase leading-tight">
+          {report.trackTitle} {'//'} {report.artist}
+        </h1>
+        <div className="flex items-center gap-2">
+          {state === 'error' || state === 'stalled' ? (
+            <WarningIcon className="size-5 text-alert" weight="bold" aria-hidden="true" />
+          ) : (
+            <CircleNotchIcon
+              className={cn('size-5', state === 'generating' && 'animate-spin')}
+              weight="bold"
+              aria-hidden="true"
+            />
+          )}
+          <h2
+            className={cn(
+              'text-lg font-bold uppercase',
+              state === 'error' || state === 'stalled' ? 'text-alert' : 'text-foreground'
+            )}
+          >
+            {copy.title}
+          </h2>
+        </div>
+        <p className="text-sm text-muted-foreground">{copy.body}</p>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+          {onRerun && (
+            <button
+              type="button"
+              onClick={onRerun}
+              className="cursor-pointer inline-flex items-center gap-2 border-2 border-ink bg-primary text-primary-foreground px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-background hover:text-foreground"
+            >
+              <ArrowClockwiseIcon className="h-4 w-4" weight="bold" aria-hidden="true" />
+              Rerun Protocol
+            </button>
+          )}
+          <Link
+            href="/"
+            className="cursor-pointer inline-flex items-center gap-2 border border-ink bg-paper px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-ink hover:text-paper"
+          >
+            <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
+            Return to Homepage
+          </Link>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function CompleteReport({
+  report,
+  reportData,
+  canChat,
+}: {
+  report: ReportRecord;
+  reportData: ReportData;
+  canChat: boolean;
+}) {
+  const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
+  const [activeIdiomTerm, setActiveIdiomTerm] = React.useState<string>('');
+
   const lyricLines = React.useMemo(() => parseLyrics(report.artifactData), [report.artifactData]);
 
   const mapPoints = reportData.dataMetrics.dialectMap;
@@ -188,9 +369,9 @@ export default function ReportPage() {
                   </span>
                 </button>
 
-                {isLoaded && clientUserId && (
+                {canChat && (
                   <Link
-                    href={`/chat/${id}`}
+                    href={`/chat/${report.id}`}
                     className="print:hidden group inline-flex h-10 sm:h-11 shrink-0 items-center justify-center gap-2.5 border-2 border-foreground bg-primary px-4 sm:px-5 font-display text-xs font-bold uppercase tracking-[1.5px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black] whitespace-nowrap"
                   >
                     <ChatCircleDotsIcon

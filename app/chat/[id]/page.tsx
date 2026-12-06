@@ -51,9 +51,11 @@ export default function ChatPage() {
     })
   );
 
-  // Fetch report data (secure chat session)
+  // Fetch report data (secure chat session). Its own query key: the report page caches the
+  // shared view (no chat history) under ['report', id], which must not stand in for this one.
   const { data: report } = useSuspenseQuery<ReportRecord>({
-    queryKey: ['report', id],
+    // Scoped to the signed-in Clerk user, so a cached session never outlives an account switch.
+    queryKey: ['chat-session', id, clientUserId ?? null],
     queryFn: async () => {
       // If client auth is loaded and we have no user, throw instant error
       if (isLoaded && !clientUserId) {
@@ -96,14 +98,15 @@ export default function ChatPage() {
   const [input, setInput] = useState('');
 
   const { messages, status, sendMessage } = useChat({
-    id: `chat-${id}`,
+    // Per signed-in user too, so in-memory messages are dropped when the account changes.
+    id: `chat-${id}-${clientUserId ?? 'anon'}`,
     messages: initialMessages,
-    onFinish: () => handleNewMessage(),
+    // Save the messages the chat finished with, the latest reply included. The `messages`
+    // returned above still hold the previous render's list inside this callback.
+    onFinish: ({ messages: finished }) => {
+      void saveChatHistoryAction(id, finished);
+    },
   });
-
-  const handleNewMessage = () => {
-    saveChatHistoryAction(id, messages);
-  };
 
   const handleSubmit = (e?: React.SubmitEvent) => {
     e?.preventDefault();

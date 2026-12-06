@@ -1,6 +1,7 @@
 import { streamText, UIMessage, convertToModelMessages } from 'ai';
 import { createOpenRouter, OpenRouterProviderOptions } from '@openrouter/ai-sdk-provider';
-import { getReportAction } from '@/app/actions/report';
+import { auth } from '@clerk/nextjs/server';
+import { lookUpReportForOwnerAction } from '@/app/actions/report';
 import { CHAT_SYSTEM_PROMPT } from '@/lib/prompts';
 
 export const maxDuration = 30;
@@ -10,14 +11,19 @@ export const maxDuration = 30;
 // ---------------------------------------------------------------------------
 // When `reportId` is provided in the request body, the completed report data
 // is injected into the system prompt so the LLM can reference the analysis.
+//
+// Every call spends AI credits, so only signed-in callers may chat (401 otherwise), and only the
+// Owner may chat about an Analysis Report (403 for anyone else, 404 for an unknown ID).
 // ---------------------------------------------------------------------------
+
+function jsonError(error: string, status: number) {
+  return Response.json({ error }, { status });
+}
 
 export async function POST(req: Request) {
   try {
-    const openrouter = createOpenRouter({
-      apiKey: process.env.OPENROUTER_API_KEY,
-      appName: 'tcc-uerj',
-    });
+    const { userId } = await auth();
+    if (!userId) return jsonError('Sign in to chat', 401);
 
     const { messages, reportId }: { messages: UIMessage[]; reportId?: string } = await req.json();
 
@@ -25,9 +31,15 @@ export async function POST(req: Request) {
     let systemPrompt = CHAT_SYSTEM_PROMPT;
 
     if (reportId) {
-      const record = await getReportAction(reportId);
+      const lookup = await lookUpReportForOwnerAction(reportId);
+      if (!lookup.ok) {
+        if (lookup.reason === 'not-found') return jsonError('Report not found', 404);
+        if (lookup.reason === 'signed-out') return jsonError('Sign in to chat', 401);
+        return jsonError('Only the Owner can chat about this report', 403);
+      }
+      const record = lookup.report;
 
-      if (record?.reportData) {
+      if (record.reportData) {
         systemPrompt = [
           systemPrompt,
           '',
@@ -45,11 +57,16 @@ export async function POST(req: Request) {
       }
     }
 
+    const openrouter = createOpenRouter({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      appName: 'tcc-uerj',
+    });
+
     const result = streamText({
       model: openrouter.chat('google/gemini-3.1-flash-lite'),
       messages: await convertToModelMessages(messages || []),
       tools: {
-        //@ts-expect-error
+        // @ts-expect-error The OpenRouter provider types its server-side web search tool against an older AI SDK Tool shape (inputSchema: FlexibleSchema<unknown> vs never).
         web_search: openrouter.tools.webSearch({ needsApproval: false }),
       },
       system: systemPrompt,
@@ -68,14 +85,12 @@ export async function POST(req: Request) {
     });
 
     return result.toUIMessageStreamResponse({ sendReasoning: true });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error in chat route:', JSON.stringify(error));
-    return new Response(
-      JSON.stringify({ error: 'Internal server error', details: error.message }),
-      {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      }
-    );
+    const details = error instanceof Error ? error.message : String(error);
+    return new Response(JSON.stringify({ error: 'Internal server error', details }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 }
