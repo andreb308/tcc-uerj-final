@@ -98,7 +98,8 @@ export default function ChatPage() {
   const [input, setInput] = useState('');
 
   const { messages, status, sendMessage } = useChat({
-    id: `chat-${id}`,
+    // Per signed-in user too, so in-memory messages are dropped when the account changes.
+    id: `chat-${id}-${clientUserId ?? 'anon'}`,
     messages: initialMessages,
     // Save the messages the chat finished with, the latest reply included. The `messages`
     // returned above still hold the previous render's list inside this callback.
