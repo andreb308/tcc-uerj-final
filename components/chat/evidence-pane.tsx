@@ -70,7 +70,7 @@ export function EvidencePane({ report, activeLine, onLineClick, className }: Evi
                     onClick={() => onLineClick(index, line)}
                     className={`group relative flex flex-col items-start pl-[40px] pr-[16px] py-[8px] text-left rounded-[2px] cursor-pointer transition-colors duration-75 w-full ${
                       isActive
-                        ? 'bg-alert/20 shadow-[0px_0px_0px_1px_rgba(242,59,13,0.2)]'
+                        ? 'bg-alert/20 shadow-[0px_0px_0px_1px_rgba(0,0,0,0.2)]'
                         : 'hover:bg-black/5'
                     }`}
                   >
