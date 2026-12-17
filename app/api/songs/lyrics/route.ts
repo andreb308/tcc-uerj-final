@@ -7,6 +7,7 @@ import { fromParolesNet } from './sources/parolesnet';
 import { fromLyricsMania } from './sources/lyricsmania';
 import { fromLetras } from './sources/letras';
 import { fromLyricsCom } from './sources/lyricscom';
+import { saysLyricsDoNotExist } from './helpers';
 
 // ── LRU Cache ────────────────────────────────────────────────
 
@@ -301,6 +302,10 @@ export async function GET(request: NextRequest) {
       fullTitle: `${artist} - ${title}`,
     });
   } catch (error) {
+    // 404 tells the user to choose another Track, 500 that retrying may help.
+    if (saysLyricsDoNotExist(error)) {
+      return NextResponse.json({ error: 'Lyrics not found' }, { status: 404 });
+    }
     console.error('Failed to fetch lyrics:', error);
     return NextResponse.json({ error: 'Failed to fetch lyrics' }, { status: 500 });
   }

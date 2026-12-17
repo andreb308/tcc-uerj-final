@@ -63,4 +63,56 @@ describe('GET /api/songs/lyrics', () => {
 
     expect((await getLyrics(query)).status).toBe(401);
   });
+
+  describe('when no source returns lyrics', () => {
+    // What the sources really answered for an invented song: most said it doesn't exist (404 or a
+    // redirect away from the song page), while Genius refused and lyrics.ovh timed out.
+    const unknownSong = (url: string) => {
+      if (url.includes('genius.com')) return new Response('Forbidden', { status: 403 });
+      if (url.includes('paroles.net')) return Response.redirect('https://www.paroles.net/', 302);
+      if (url.includes('solr.sscdn.co')) return new Response('cb({"response":{"docs":[]}})');
+      return new Response('Not Found', { status: 404 });
+    };
+
+    it('answers 404 when most sources say the lyrics do not exist', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) => {
+        const res = unknownSong(String(input));
+        // A followed redirect arrives as the page it led to.
+        if (res.status === 302)
+          return Object.defineProperty(new Response('home'), 'redirected', { value: true });
+        return res;
+      });
+
+      const res = await getLyrics(
+        '?artist=Nobody&title=Unknown&providers=genius,azlyrics,parolesnet,lyricsmania,letras'
+      );
+
+      expect(res.status).toBe(404);
+    });
+
+    it('answers 500 when the sources could not be asked', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async () => {
+        throw new TypeError('fetch failed');
+      });
+
+      const res = await getLyrics('?artist=Adele&title=Offline&providers=azlyrics,parolesnet');
+
+      expect(res.status).toBe(500);
+    });
+
+    it('answers 500 when as many sources failed as said the lyrics do not exist', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) =>
+        String(input).includes('azlyrics')
+          ? new Response('Not Found', { status: 404 })
+          : new Response('Too many requests', { status: 429 })
+      );
+
+      const res = await getLyrics('?artist=Adele&title=Throttled&providers=azlyrics,parolesnet');
+
+      expect(res.status).toBe(500);
+    });
+  });
 });
