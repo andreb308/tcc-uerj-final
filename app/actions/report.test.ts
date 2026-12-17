@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createReportAction,
   getAllReportsAction,
+  getChatSessionAction,
   getPublicReportAction,
   getReportAction,
   lookUpReportForOwnerAction,
@@ -53,6 +54,64 @@ describe('createReportAction', () => {
       trackTitle: 'Sampa',
       reportData: null,
     });
+  });
+
+  it.each([
+    ['artist', 'a'.repeat(501), /Nome do artista muito longo.*500/],
+    ['trackTitle', 'a'.repeat(501), /Título da faixa muito longo.*500/],
+    ['artifactData', 'a'.repeat(20_001), /trecho selecionado é muito longo.*20\.000/],
+    ['artist', ' \n\t ', /Informe o artista/],
+    ['trackTitle', ' \n\t ', /Selecione uma faixa/],
+    ['artifactData', ' \n\t ', /Selecione um trecho da letra/],
+    ['artist', '', /Informe o artista/],
+    ['trackTitle', '', /Selecione uma faixa/],
+    ['artifactData', '', /Selecione um trecho da letra/],
+  ])('refuses an oversized or blank %s (case %#) and creates nothing', async (field, value, message) => {
+    signInAs(OWNER);
+
+    await expect(createReportAction({ ...intake, [field]: value })).rejects.toThrow(message);
+
+    expect(await getAllReportsAction()).toEqual([]);
+  });
+
+  it('accepts values exactly at the maximum lengths', async () => {
+    signInAs(OWNER);
+    const longest = {
+      artist: 'a'.repeat(500),
+      trackTitle: 't'.repeat(500),
+      artifactData: 'v'.repeat(20_000),
+    };
+
+    const { id } = await createReportAction({ ...intake, ...longest });
+
+    expect(await getReportAction(id)).toMatchObject(longest);
+  });
+
+  it('stores the Verse Selection exactly as submitted, surrounding whitespace included', async () => {
+    signInAs(OWNER);
+    const artifactData = '\n[01] Primeira linha\n/* [Refrão] */\n\n[02] Segunda linha \n';
+
+    const { id } = await createReportAction({ ...intake, artifactData });
+
+    expect(await getReportAction(id)).toMatchObject({ artifactData });
+  });
+});
+
+describe('an existing Analysis Report longer than the Intake limits', () => {
+  it('still opens everywhere it is read', async () => {
+    const long = {
+      artist: 'a'.repeat(501),
+      trackTitle: 't'.repeat(501),
+      artifactData: 'v'.repeat(20_001),
+    };
+    const { id } = await seedReport({ userId: OWNER, ...long });
+
+    expect(await getPublicReportAction(id)).toMatchObject(long);
+
+    signInAs(OWNER);
+    expect(await getReportAction(id)).toMatchObject(long);
+    expect(await getChatSessionAction(id)).toMatchObject(long);
+    expect(await getAllReportsAction()).toMatchObject([long]);
   });
 });
 
