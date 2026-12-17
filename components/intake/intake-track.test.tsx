@@ -223,15 +223,15 @@ it('opens the lyrics dialog with nothing selected for each new Track', async () 
   await pickTrack(user, 'hello', /No Limit/);
   await user.click(await screen.findByRole('button', { name: '[ FETCH_EVIDENCE ]' }));
   await user.click(await screen.findByText('No Limit first line'));
-  expect(screen.getByText('1 Line Selected')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByText('1 linha selecionada')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Cancelar' }));
 
   await user.click(trackField());
   await user.click(await screen.findByRole('option', { name: /Lionel Richie/ }));
   await user.click(await screen.findByRole('button', { name: '[ FETCH_EVIDENCE ]' }));
 
   expect(await screen.findByText('Lionel Richie first line')).toBeVisible();
-  expect(screen.getByText('0 Lines Selected')).toBeInTheDocument();
+  expect(screen.getByText('0 linhas selecionadas')).toBeInTheDocument();
 });
 
 it('says the Verse Selection is too long, and keeps it', async () => {

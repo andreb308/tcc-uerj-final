@@ -7,6 +7,7 @@ import {
   titleMatches,
   cleanLyrics,
   fetchHtml,
+  LyricsNotFoundError,
 } from '../helpers';
 
 /**
@@ -110,12 +111,12 @@ export function fromGenius(title: string, artistName: string, signal?: AbortSign
           const sections: GeniusApiSongSection[] = data.response?.sections || [];
           const songSection = sections.find((s) => s.type === 'song');
           const hits = songSection?.hits || [];
-          if (hits.length === 0) throw new Error('No results');
+          if (hits.length === 0) throw new LyricsNotFoundError('No results');
           // Pick the best match by comparing artist name
           const matchingHits = hits.filter((hit) =>
             titleMatches(title, hit.result?.title || '')
           );
-          if (matchingHits.length === 0) throw new Error('No matching title');
+          if (matchingHits.length === 0) throw new LyricsNotFoundError('No matching title');
           let bestHit = matchingHits[0];
           let bestScore = Infinity;
           for (const hit of matchingHits) {

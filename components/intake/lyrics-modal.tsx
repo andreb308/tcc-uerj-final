@@ -15,6 +15,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
+import { REQUEST_OPTIONS } from './search-feedback';
 
 export interface LyricLine {
   number: string;
@@ -37,24 +38,27 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
   const [selectedLines, setSelectedLines] = useState<Set<number>>(new Set());
   const [selectAll, setSelectAll] = useState(false);
 
-  const { data: lyricsData, isLoading } = useQuery<{
-    lyrics: LyricLine[];
-    title: string;
-    artist: string;
-  }>({
+  const lyricsQuery = useQuery({
     queryKey: ['lyrics', songId],
-    queryFn: async () => {
+    queryFn: async (): Promise<LyricLine[]> => {
       const params = new URLSearchParams({
         artist: artistName,
         title: songTitle,
       });
       const res = await fetch(`/api/songs/lyrics?${params.toString()}`);
-      if (!res.ok) throw new Error('Failed to fetch lyrics');
-      return res.json();
+      // 404: the lyrics sources say this Track has no lyrics, so there is nothing to retry.
+      if (res.status === 404) return [];
+      if (!res.ok) throw new Error(`Lyrics request answered ${res.status}`);
+      return (await res.json()).lyrics ?? [];
     },
     // Only fetch if a valid songId is provided
     enabled: !locked && !!songId && songId > 0,
+    ...REQUEST_OPTIONS,
+    // Each request already asks every lyrics source, so the user decides about another one.
+    retry: false,
   });
+  const lyrics = lyricsQuery.data;
+  const hasLyrics = Boolean(lyrics?.length);
 
   const toggleLine = (index: number) => {
     if (selectAll) return;
@@ -75,7 +79,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
 
       newSelected = new Set();
       for (let i = min; i <= max; i++) {
-        if (lyricsData?.lyrics[i]?.text) {
+        if (lyrics?.[i]?.text) {
           newSelected.add(i);
         }
       }
@@ -85,15 +89,15 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
   };
 
   const handleConfirm = () => {
-    if (!lyricsData) return;
+    if (!lyrics) return;
 
     let selected: LyricLine[];
     if (selectAll) {
-      selected = lyricsData.lyrics.filter((l) => l.text);
+      selected = lyrics.filter((l) => l.text);
     } else {
       selected = Array.from(selectedLines)
         .sort((a, b) => a - b) // Ensure chronological order
-        .map((index) => lyricsData.lyrics[index]);
+        .map((index) => lyrics[index]);
     }
 
     onConfirm(selected);
@@ -104,7 +108,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
     <ModalBody className="md:max-w-3xl h-[85vh] flex flex-col p-0">
       <div className="border-b border-border bg-muted/50 p-6 z-10 shrink-0">
         <h4 className="font-display text-2xl font-bold uppercase tracking-tight">
-          Select Evidence
+          Selecionar evidência
         </h4>
         <p className="font-mono text-sm text-muted-foreground uppercase mt-1">
           {songTitle} {artistName ? `// ${artistName}` : ''}
@@ -112,7 +116,21 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
       </div>
 
       <ModalContent className="flex-1 min-h-0 flex flex-col p-0 rounded-none bg-paper">
-        {isLoading ? (
+        {lyricsQuery.isError && !lyrics ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-12 text-center">
+            <p className="font-mono text-sm uppercase text-muted-foreground">
+              Não foi possível carregar a letra. Tente novamente.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => lyricsQuery.refetch()}
+              className="font-mono uppercase text-xs tracking-widest"
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        ) : !lyrics ? (
           <div className="flex flex-1 items-center justify-center p-12">
             <div className="flex flex-col items-center gap-4">
               <CircleNotchIcon
@@ -120,20 +138,20 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
                 weight="bold"
               />
               <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                Extracting Protocol Data...
+                Carregando a letra...
               </p>
             </div>
           </div>
-        ) : !lyricsData?.lyrics || lyricsData.lyrics.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center p-12">
+        ) : !hasLyrics ? (
+          <div className="flex flex-1 items-center justify-center p-12 text-center">
             <p className="font-mono text-sm uppercase text-muted-foreground">
-              No lyrics found for this item.
+              Não encontramos a letra desta faixa. Escolha outra faixa.
             </p>
           </div>
         ) : (
           <ScrollArea className="flex-1 min-h-0 w-full">
             <div className="p-4 flex flex-col gap-1">
-              {lyricsData.lyrics.map((line, index) => {
+              {lyrics.map((line, index) => {
                 const isSelected = selectedLines.has(index);
 
                 if (line.annotation && !line.text) {
@@ -168,7 +186,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
                             !selectAll &&
                             'opacity-0 group-hover:opacity-100 transition-opacity'
                         )}
-                        aria-label={`Select line ${line.number}`}
+                        aria-label={`Selecionar linha ${line.number}`}
                       />
                     </div>
 
@@ -206,17 +224,20 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
           <label className="flex items-center gap-2 cursor-pointer group">
             <Checkbox
               checked={selectAll}
+              disabled={!hasLyrics}
               onCheckedChange={(checked) => setSelectAll(checked === true)}
               className="data-[state=checked]:bg-destructive data-[state=checked]:border-destructive"
             />
             <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground group-hover:text-foreground transition-colors">
-              Select Entire Song
+              Selecionar a música inteira
             </span>
           </label>
           {!selectAll && (
             <div className="hidden sm:flex items-center gap-4 ml-4 border-l border-border pl-4">
               <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                {selectedLines.size} {selectedLines.size === 1 ? 'Line' : 'Lines'} Selected
+                {selectedLines.size === 1
+                  ? '1 linha selecionada'
+                  : `${selectedLines.size} linhas selecionadas`}
               </span>
               {selectedLines.size > 0 && (
                 <button
@@ -224,7 +245,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
                   onClick={() => setSelectedLines(new Set())}
                   className="font-mono text-[10px] uppercase tracking-widest text-destructive hover:text-destructive/80 transition-colors underline underline-offset-4"
                 >
-                  Clear
+                  Limpar
                 </button>
               )}
             </div>
@@ -237,15 +258,15 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
             onClick={() => setOpen(false)}
             className="font-mono uppercase text-xs flex-1 sm:flex-none tracking-widest bg-background"
           >
-            Cancel
+            Cancelar
           </Button>
           <Button
             type="button"
             onClick={handleConfirm}
-            disabled={!selectAll && selectedLines.size === 0}
+            disabled={!hasLyrics || (!selectAll && selectedLines.size === 0)}
             className="font-mono uppercase text-xs flex-1 sm:flex-none tracking-widest bg-foreground text-background hover:bg-foreground/80 disabled:opacity-50"
           >
-            Confirm
+            Confirmar
           </Button>
         </div>
       </ModalFooter>

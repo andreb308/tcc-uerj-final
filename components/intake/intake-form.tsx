@@ -25,8 +25,8 @@ import {
   ComboboxContent,
   ComboboxList,
   ComboboxItem,
-  ComboboxEmpty,
 } from '@/components/ui/combobox';
+import { REQUEST_OPTIONS, SearchFeedback, searchStatus } from './search-feedback';
 import dynamic from 'next/dynamic';
 import type { LyricLine } from './lyrics-modal';
 import Image from 'next/image';
@@ -212,7 +212,7 @@ export function IntakeForm() {
   const searchTitle = debouncedSearch.title.trim();
   const canSearch = !isReadOnly;
 
-  const { data: artistResults = [], isFetching: isArtistFetching } = useQuery({
+  const artistQuery = useQuery({
     queryKey: ['artist-search', searchArtist],
     queryFn: async () => {
       const params = new URLSearchParams({ q: searchArtist });
@@ -222,9 +222,10 @@ export function IntakeForm() {
       return (data.results ?? []) as MBArtistResult[];
     },
     enabled: canSearch && searchArtist !== '',
+    ...REQUEST_OPTIONS,
   });
 
-  const { data: trackResults = [], isFetching: isTrackFetching } = useQuery({
+  const trackQuery = useQuery({
     queryKey: ['track-search', searchTitle, searchArtist],
     queryFn: async () => {
       const params = new URLSearchParams({ q: searchTitle, artist: searchArtist });
@@ -234,7 +235,20 @@ export function IntakeForm() {
       return (data.results ?? []) as TrackSearchResult[];
     },
     enabled: canSearch && (searchTitle !== '' || searchArtist !== ''),
+    ...REQUEST_OPTIONS,
   });
+
+  // Until the user pauses typing, the latest text hasn't been searched for: that is loading too.
+  const isArtistPending = searchText.artist.trim() !== searchArtist;
+  const isTitlePending = searchText.title.trim() !== searchTitle;
+  const artistStatus = searchStatus(searchText.artist, isArtistPending, artistQuery);
+  const trackStatus = searchStatus(
+    searchText.artist + searchText.title,
+    isArtistPending || isTitlePending,
+    trackQuery
+  );
+  const artistResults = artistStatus === 'results' ? (artistQuery.data ?? []) : [];
+  const trackResults = trackStatus === 'results' ? (trackQuery.data ?? []) : [];
 
   const promptSignIn = () => {
     toast.info('Faça login para pesquisar faixas e gerar análises.');
@@ -334,10 +348,18 @@ export function IntakeForm() {
           />
           {!isReadOnly && (
             <ComboboxContent>
+              <SearchFeedback
+                status={artistStatus}
+                inputId="artist-id"
+                onRetry={() => artistQuery.refetch()}
+                messages={{
+                  idle: 'Digite o nome do artista para buscar.',
+                  loading: 'Buscando artistas...',
+                  empty: 'Nenhum artista encontrado. Tente outra grafia.',
+                  failed: 'Não foi possível buscar artistas. Tente novamente ou pressione Enter.',
+                }}
+              />
               <ComboboxList>
-                <ComboboxEmpty>
-                  {isArtistFetching ? 'Loading...' : 'The list is empty.'}
-                </ComboboxEmpty>
                 {artistResults.map((artist) => (
                   <ComboboxItem key={artist.id} value={artist.name}>
                     {artist.name}
@@ -383,10 +405,18 @@ export function IntakeForm() {
           />
           {!isReadOnly && (
             <ComboboxContent>
+              <SearchFeedback
+                status={trackStatus}
+                inputId="track-title"
+                onRetry={() => trackQuery.refetch()}
+                messages={{
+                  idle: 'Digite um título ou artista para buscar.',
+                  loading: 'Buscando faixas...',
+                  empty: 'Nenhuma faixa encontrada. Tente outra grafia.',
+                  failed: 'Não foi possível buscar faixas. Tente novamente ou pressione Enter.',
+                }}
+              />
               <ComboboxList>
-                <ComboboxEmpty>
-                  {isTrackFetching ? 'Loading...' : 'The list is empty.'}
-                </ComboboxEmpty>
                 {trackResults.map((track) => (
                   <ComboboxItem key={track.id} value={track} className="pl-2">
                     {track.albumCover?.small ? (

@@ -137,7 +137,7 @@ describe('signed out', () => {
     await user.click(await screen.findByRole('button', { name: '[ FETCH_EVIDENCE ]' }));
 
     await expectOneSignInPrompt();
-    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
     expect(api.requests('lyrics')).toHaveLength(before);
   });
 });

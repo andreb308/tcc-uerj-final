@@ -18,5 +18,5 @@ export async function pickTrack(user: User, title: string, option: RegExp) {
 export async function chooseLines(user: User, ...lines: string[]) {
   await user.click(await screen.findByRole('button', { name: '[ FETCH_EVIDENCE ]' }));
   for (const line of lines) await user.click(await screen.findByText(line));
-  await user.click(screen.getByRole('button', { name: 'Confirm' }));
+  await user.click(screen.getByRole('button', { name: 'Confirmar' }));
 }

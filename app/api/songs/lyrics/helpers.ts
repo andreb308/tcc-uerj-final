@@ -21,6 +21,25 @@ export function getRandomUserAgent(): string {
 export const FETCH_TIMEOUT = 5000; // 5s per source request
 
 /**
+ * A source answered that it has no lyrics for the song, as opposed to failing to answer (blocked,
+ * throttled, timed out, offline, or a page it couldn't read).
+ */
+export class LyricsNotFoundError extends Error {}
+
+/**
+ * True when the lyrics most likely don't exist, rather than the search having failed. Some
+ * sources always fail (Genius refuses servers, lyrics.ovh times out on unknown songs), so not
+ * every source can be required to say so: more than half of them must. A source that tried
+ * several pages, or a fallback search, counts as one by the same rule.
+ */
+export function saysLyricsDoNotExist(error: unknown): boolean {
+  if (error instanceof LyricsNotFoundError) return true;
+  if (!(error instanceof AggregateError) || error.errors.length === 0) return false;
+  const notFound = error.errors.filter(saysLyricsDoNotExist).length;
+  return notFound > error.errors.length / 2;
+}
+
+/**
  * Calculates the Levenshtein distance between two strings.
  *
  * @param {string} a - The first string.
@@ -230,11 +249,11 @@ export function cleanLyrics(text: string): string {
   text = text.replace(/\n{3,}/g, '\n\n');
   // Remove trailing spaces on each line
   text = text.replace(/ +\n/g, '\n');
-  if (text.length < 20) throw new Error('No lyrics found');
   // Reject placeholder/error messages scraped from source pages
   if (text.length < 80 && REJECT_PATTERNS.some((re) => re.test(text))) {
-    throw new Error('Scraped error message, not lyrics');
+    throw new LyricsNotFoundError('Scraped error message, not lyrics');
   }
+  if (text.length < 20) throw new Error('No lyrics found');
   return text;
 }
 
@@ -295,10 +314,13 @@ export async function fetchHtml(
     signal: getAbortSignal(FETCH_TIMEOUT, signal),
     ...fetchOptions,
   });
+  if (res.status === 404 || res.status === 410) {
+    throw new LyricsNotFoundError(`HTTP ${res.status} from ${url}`);
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
   // Some sites redirect unknown songs to artist page or homepage
   if (rejectRedirects && res.redirected) {
-    throw new Error(`Redirected from ${url} (likely no match)`);
+    throw new LyricsNotFoundError(`Redirected from ${url} (likely no match)`);
   }
   const body = await res.text();
   return cheerio.load(body);

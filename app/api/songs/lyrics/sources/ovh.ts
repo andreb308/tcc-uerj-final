@@ -3,6 +3,7 @@ import {
   FETCH_TIMEOUT,
   getAbortSignal,
   cleanLyrics,
+  LyricsNotFoundError,
 } from '../helpers';
 
 /**
@@ -22,11 +23,12 @@ export function fromOvh(title: string, artistName: string, signal?: AbortSignal)
     signal: getAbortSignal(FETCH_TIMEOUT, signal),
   })
     .then((res) => {
+      if (res.status === 404) throw new LyricsNotFoundError('HTTP 404 from lyrics.ovh');
       if (!res.ok) throw new Error(`HTTP ${res.status} from lyrics.ovh`);
       return res.json();
     })
     .then((data) => {
-      if (!data.lyrics) throw new Error('No lyrics in response');
+      if (!data.lyrics) throw new LyricsNotFoundError('No lyrics in response');
       return cleanLyrics(data.lyrics);
     });
 }
