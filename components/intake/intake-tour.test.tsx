@@ -101,7 +101,7 @@ it.each(['signed-in', 'signed-out', 'loading'] as const)(
     expect(artistField()).toHaveValue('Taylor Swift');
     expect(trackField()).toHaveValue('The Fate of Ophelia');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
     expect(api.requests()).toEqual([]);
     expect(submissions()).toEqual([]);
     expect(openSignIn).not.toHaveBeenCalled();

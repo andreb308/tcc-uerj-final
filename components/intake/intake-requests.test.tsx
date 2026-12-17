@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TrackSearchResult } from '@/lib/track-search';
 import { api, pause, renderIntake, submissions } from '@/test/intake/render-intake';
 import { artistField, pickTrack, trackField } from '@/test/intake/steps';
@@ -136,5 +136,99 @@ describe('without a connection', () => {
     await user.type(trackField(), 'halo');
 
     expect(await screen.findByText(/Não foi possível buscar faixas/)).toBeVisible();
+  });
+});
+
+describe('lyrics', () => {
+  const LINES = [
+    { number: '01', text: 'First line' },
+    { number: '02', text: 'Second line' },
+  ];
+  // Waits for the dialog to finish appearing: it starts transparent for a frame.
+  const openLyrics = async (user: ReturnType<typeof renderIntake>['user']) => {
+    await user.click(await screen.findByRole('button', { name: '[ FETCH_EVIDENCE ]' }));
+    await waitFor(() => expect(screen.getByText('Selecionar evidência')).toBeVisible());
+  };
+
+  beforeEach(() => api.respond('tracks', [HALO]));
+
+  it('loads as soon as a Track is picked, before the dialog opens', async () => {
+    const { user } = renderIntake();
+
+    await pickTrack(user, 'halo', /Halo/);
+
+    await waitFor(() => expect(api.requests('lyrics')).toHaveLength(1));
+  });
+
+  it('says they are loading, then shows them', async () => {
+    const lyrics = api.hold('lyrics');
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+
+    await openLyrics(user);
+    expect(screen.getByText('Carregando a letra...')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Confirmar' })).toBeDisabled();
+
+    await lyrics.respond(LINES);
+    expect(await screen.findByText('First line')).toBeVisible();
+    expect(screen.queryByText('Carregando a letra...')).not.toBeInTheDocument();
+  });
+
+  it('says a Track has no lyrics, without offering a retry', async () => {
+    api.fail('lyrics', 404);
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+
+    await openLyrics(user);
+
+    expect(await screen.findByText(/Não encontramos a letra desta faixa/)).toBeVisible();
+    expect(screen.queryByText(/Não foi possível carregar a letra/)).not.toBeInTheDocument();
+    expect(retryButton()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirmar' })).toBeDisabled();
+  });
+
+  it('says the same when the lyrics come back empty', async () => {
+    api.respond('lyrics', []);
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+
+    await openLyrics(user);
+
+    expect(await screen.findByText(/Não encontramos a letra desta faixa/)).toBeVisible();
+  });
+
+  it('says loading the lyrics failed, asks only once, and loads them on retry', async () => {
+    api.fail('lyrics');
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+
+    await openLyrics(user);
+    expect(await screen.findByText(/Não foi possível carregar a letra/)).toBeVisible();
+    expect(screen.queryByText(/Não encontramos a letra/)).not.toBeInTheDocument();
+    // Each request already tries every lyrics source, so the user decides about a second one.
+    expect(api.requests('lyrics')).toHaveLength(1);
+
+    api.respond('lyrics', LINES);
+    await user.click(retryButton()!);
+    expect(await screen.findByText('First line')).toBeVisible();
+    expect(api.requests('lyrics')).toHaveLength(2);
+  });
+
+  it('speaks Portuguese while lines are chosen', async () => {
+    api.respond('lyrics', LINES);
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+    await openLyrics(user);
+
+    await user.click(await screen.findByText('First line'));
+    expect(screen.getByText('1 linha selecionada')).toBeInTheDocument();
+    await user.click(screen.getByText('Second line'));
+    expect(screen.getByText('2 linhas selecionadas')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limpar' })).toBeVisible();
+    expect(screen.getByText('Selecionar a música inteira')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(screen.getByText(/\[01\] First line/)).toBeInTheDocument();
   });
 });
