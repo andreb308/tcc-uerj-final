@@ -15,7 +15,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { REQUEST_OPTIONS } from './search-feedback';
+import { REQUEST_OPTIONS } from './request-policy';
 
 export interface LyricLine {
   number: string;
