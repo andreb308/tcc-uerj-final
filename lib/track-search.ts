@@ -77,8 +77,12 @@ export type SearchTracks = (query: TrackQuery) => Promise<TrackSearchResult[]>;
 const OVH_API_BASE = 'https://api.lyrics.ovh/suggest';
 
 /**
- * Searches lyrics.ovh for Tracks. Returns the first `limit` candidates in the source's
+ * Searches lyrics.ovh for Tracks. Returns up to `limit` distinct Tracks in the source's
  * relevance order. Throws when the source answers with an error status.
+ *
+ * Deezer lists each release of a song (single, album, deluxe edition) under its own ID. Lyrics
+ * are looked up by artist and title, so releases with the same artist and title are one Track:
+ * only the first, most relevant one is kept.
  */
 export async function searchTracks(
   { artist = '', title = '' }: TrackQuery,
@@ -98,7 +102,23 @@ export async function searchTracks(
   }
 
   const data: OvhSearchResponse = await res.json();
-  return (data.data ?? []).slice(0, limit).map(toTrackSearchResult);
+  return uniqueTracks(data.data ?? [])
+    .slice(0, limit)
+    .map(toTrackSearchResult);
+}
+
+function uniqueTracks(tracks: OvhTrack[]): OvhTrack[] {
+  const seen = new Set<string>();
+  return tracks.filter((track) => {
+    const key = `${normalize(track.artist.name)}\n${normalize(track.title)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function normalize(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function toTrackSearchResult(track: OvhTrack): TrackSearchResult {
