@@ -21,8 +21,9 @@ export function getRandomUserAgent(): string {
 export const FETCH_TIMEOUT = 5000; // 5s per source request
 
 /**
- * A source answered that it has no lyrics for the song, as opposed to failing to answer (blocked,
- * throttled, timed out, offline, or a page it couldn't read).
+ * A source searched for the song and answered that it has no lyrics for it, as opposed to failing
+ * to answer (blocked, throttled, timed out, offline, a page it couldn't read, or a guessed song
+ * address that doesn't exist).
  */
 export class LyricsNotFoundError extends Error {}
 
@@ -314,13 +315,13 @@ export async function fetchHtml(
     signal: getAbortSignal(FETCH_TIMEOUT, signal),
     ...fetchOptions,
   });
-  if (res.status === 404 || res.status === 410) {
-    throw new LyricsNotFoundError(`HTTP ${res.status} from ${url}`);
-  }
+  // Most song addresses here are guessed from the artist and title, so a missing page or a
+  // redirect away from it means the guess was wrong, not that the song has no lyrics: these are
+  // plain failures, never LyricsNotFoundError.
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
   // Some sites redirect unknown songs to artist page or homepage
   if (rejectRedirects && res.redirected) {
-    throw new LyricsNotFoundError(`Redirected from ${url} (likely no match)`);
+    throw new Error(`Redirected from ${url} (likely no match)`);
   }
   const body = await res.text();
   return cheerio.load(body);

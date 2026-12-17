@@ -175,7 +175,7 @@ describe('lyrics', () => {
     expect(screen.queryByText('Carregando a letra...')).not.toBeInTheDocument();
   });
 
-  it('says a Track has no lyrics, without offering a retry', async () => {
+  it('says a Track has no lyrics, and still lets the user ask again', async () => {
     api.fail('lyrics', 404);
     const { user } = renderIntake();
     await pickTrack(user, 'halo', /Halo/);
@@ -184,8 +184,13 @@ describe('lyrics', () => {
 
     expect(await screen.findByText(/Não encontramos a letra desta faixa/)).toBeVisible();
     expect(screen.queryByText(/Não foi possível carregar a letra/)).not.toBeInTheDocument();
-    expect(retryButton()).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirmar' })).toBeDisabled();
+
+    // The sources can be wrong about a Track that has lyrics: asking again must not dead-end.
+    api.respond('lyrics', LINES);
+    await user.click(retryButton()!);
+    expect(await screen.findByText('First line')).toBeVisible();
+    expect(api.requests('lyrics')).toHaveLength(2);
   });
 
   it('says the same when the lyrics come back empty', async () => {

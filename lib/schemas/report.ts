@@ -93,6 +93,9 @@ export const INTAKE_NAME_MAX_LENGTH = 500;
 /** Longest Verse Selection accepted at Intake, in characters. It goes whole into the AI prompt. */
 export const VERSE_SELECTION_MAX_LENGTH = 20_000;
 
+/** A limit as Portuguese-speaking users read it, e.g. 20000 as "20.000". */
+const formatLimit = (limit: number) => limit.toLocaleString('pt-BR');
+
 /**
  * Required text. Whitespace alone counts as empty, but a valid value is never trimmed: what is
  * stored is exactly what the user submitted, so the Verse Selection text format stays intact.
@@ -107,19 +110,18 @@ function intakeText(maxLength: number, messages: { required: string; tooLong: st
 export const intakeFormSchema = z.object({
   artist: intakeText(INTAKE_NAME_MAX_LENGTH, {
     required: 'Informe o artista',
-    tooLong: 'Nome do artista muito longo: o limite é de 500 caracteres',
+    tooLong: `Nome do artista muito longo: o limite é de ${formatLimit(INTAKE_NAME_MAX_LENGTH)} caracteres`,
   }),
   trackTitle: intakeText(INTAKE_NAME_MAX_LENGTH, {
     required: 'Selecione uma faixa da lista',
-    tooLong: 'Título da faixa muito longo: o limite é de 500 caracteres',
+    tooLong: `Título da faixa muito longo: o limite é de ${formatLimit(INTAKE_NAME_MAX_LENGTH)} caracteres`,
   }),
   targetLanguage: z.enum(TargetLanguage, {
     message: 'Selecione um idioma válido',
   }),
   artifactData: intakeText(VERSE_SELECTION_MAX_LENGTH, {
     required: 'Selecione um trecho da letra',
-    tooLong:
-      'O trecho selecionado é muito longo: o limite é de 20.000 caracteres. Escolha um trecho menor',
+    tooLong: `O trecho selecionado é muito longo: o limite é de ${formatLimit(VERSE_SELECTION_MAX_LENGTH)} caracteres. Escolha um trecho menor`,
   }),
   albumCover: albumCoverSchema,
 });

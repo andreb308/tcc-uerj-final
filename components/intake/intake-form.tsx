@@ -26,7 +26,8 @@ import {
   ComboboxList,
   ComboboxItem,
 } from '@/components/ui/combobox';
-import { REQUEST_OPTIONS, SearchFeedback, searchStatus } from './search-feedback';
+import { SearchFeedback, searchStatus } from './search-feedback';
+import { REQUEST_OPTIONS } from './request-policy';
 import dynamic from 'next/dynamic';
 import type { LyricLine } from './lyrics-modal';
 import Image from 'next/image';
@@ -138,6 +139,16 @@ function isUserEdit(details: { reason: string }): boolean {
   return details.reason === 'input-change';
 }
 
+/** Asks a search endpoint and returns its results. A failed request throws, so it can be retried. */
+async function fetchResults<T>(endpoint: string, params: Record<string, string>): Promise<T[]> {
+  const res = await fetch(`${endpoint}?${new URLSearchParams(params)}`);
+  if (!res.ok) throw new Error(`${endpoint} answered ${res.status}`);
+  const data = await res.json();
+  return (data.results ?? []) as T[];
+}
+
+const hasText = (text: string) => text.trim() !== '';
+
 function formatVerseSelection(lines: LyricLine[]): string {
   return lines
     .map((line) => {
@@ -156,10 +167,13 @@ export function IntakeForm() {
   const { openSignIn } = useClerk();
   const { isActive: isTourActive } = useTour();
 
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  // What the user last searched for. Picking a Track fills in both fields but doesn't search
-  // again, so the reopened list still offers the other results.
-  const [searchText, setSearchText] = useState(NO_SEARCH);
+  // `searchText` is what the user last searched for. Picking a Track fills in both fields but
+  // doesn't search again, so the reopened list still offers the other results. Both live in one
+  // state so every change derives from the latest values, even with two changes in one tick.
+  const [{ draft, searchText }, setIntake] = useState({
+    draft: EMPTY_DRAFT,
+    searchText: NO_SEARCH,
+  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   // State updates too late to stop a second submission in the same tick, so a ref is the guard.
@@ -180,32 +194,42 @@ export function IntakeForm() {
   const shown = isTourActive ? TOUR_DRAFT : draft;
 
   const updateDraft = (changes: Partial<IntakeDraft>) =>
-    setDraft((current) => ({ ...current, ...changes }));
+    setIntake((current) => ({ ...current, draft: { ...current.draft, ...changes } }));
 
   /** The user typed or picked an artist. */
-  const changeArtist = (artistText: string) => {
-    // Picking the artist already shown changes nothing.
-    if (artistText === draft.artistText) return;
-    const titleText = draft.track ? '' : draft.titleText;
-    updateDraft({ artistText, titleText, track: null, verseSelection: '' });
-    setSearchText({ artist: artistText, title: titleText });
-  };
+  const changeArtist = (artistText: string) =>
+    setIntake((current) => {
+      const { draft } = current;
+      // Picking the artist already shown changes nothing.
+      if (artistText === draft.artistText) return current;
+      const titleText = draft.track ? '' : draft.titleText;
+      return {
+        draft: { ...draft, artistText, titleText, track: null, verseSelection: '' },
+        searchText: { artist: artistText, title: titleText },
+      };
+    });
 
   /** The user typed a title, which is only search text until they pick a Track. */
-  const changeTitle = (titleText: string) => {
-    updateDraft({ titleText, track: null, verseSelection: '' });
-    setSearchText({ artist: draft.artistText, title: titleText });
-  };
+  const changeTitle = (titleText: string) =>
+    setIntake(({ draft }) => ({
+      draft: { ...draft, titleText, track: null, verseSelection: '' },
+      searchText: { artist: draft.artistText, title: titleText },
+    }));
 
-  const pickTrack = (track: TrackSearchResult) => {
-    if (track.id === draft.track?.id) return;
-    updateDraft({
-      artistText: track.artist,
-      titleText: track.title,
-      track,
-      verseSelection: '',
+  const pickTrack = (track: TrackSearchResult) =>
+    setIntake((current) => {
+      if (track.id === current.draft.track?.id) return current;
+      return {
+        ...current,
+        draft: {
+          ...current.draft,
+          artistText: track.artist,
+          titleText: track.title,
+          track,
+          verseSelection: '',
+        },
+      };
     });
-  };
 
   const debouncedSearch = useDebounced(searchText, SEARCH_DEBOUNCE_MS);
   const searchArtist = debouncedSearch.artist.trim();
@@ -214,26 +238,18 @@ export function IntakeForm() {
 
   const artistQuery = useQuery({
     queryKey: ['artist-search', searchArtist],
-    queryFn: async () => {
-      const params = new URLSearchParams({ q: searchArtist });
-      const res = await fetch(`/api/artists/search?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const data = await res.json();
-      return (data.results ?? []) as MBArtistResult[];
-    },
+    queryFn: () => fetchResults<MBArtistResult>('/api/artists/search', { q: searchArtist }),
     enabled: canSearch && searchArtist !== '',
     ...REQUEST_OPTIONS,
   });
 
   const trackQuery = useQuery({
     queryKey: ['track-search', searchTitle, searchArtist],
-    queryFn: async () => {
-      const params = new URLSearchParams({ q: searchTitle, artist: searchArtist });
-      const res = await fetch(`/api/songs/search?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const data = await res.json();
-      return (data.results ?? []) as TrackSearchResult[];
-    },
+    queryFn: () =>
+      fetchResults<TrackSearchResult>('/api/songs/search', {
+        q: searchTitle,
+        artist: searchArtist,
+      }),
     enabled: canSearch && (searchTitle !== '' || searchArtist !== ''),
     ...REQUEST_OPTIONS,
   });
@@ -241,9 +257,10 @@ export function IntakeForm() {
   // Until the user pauses typing, the latest text hasn't been searched for: that is loading too.
   const isArtistPending = searchText.artist.trim() !== searchArtist;
   const isTitlePending = searchText.title.trim() !== searchTitle;
-  const artistStatus = searchStatus(searchText.artist, isArtistPending, artistQuery);
+  const artistStatus = searchStatus(hasText(searchText.artist), isArtistPending, artistQuery);
+  // Tracks are searched by title, by artist, or both.
   const trackStatus = searchStatus(
-    searchText.artist + searchText.title,
+    hasText(searchText.artist) || hasText(searchText.title),
     isArtistPending || isTitlePending,
     trackQuery
   );

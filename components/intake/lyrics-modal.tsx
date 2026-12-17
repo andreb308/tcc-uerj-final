@@ -15,7 +15,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { REQUEST_OPTIONS } from './search-feedback';
+import { REQUEST_OPTIONS } from './request-policy';
 
 export interface LyricLine {
   number: string;
@@ -46,7 +46,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
         title: songTitle,
       });
       const res = await fetch(`/api/songs/lyrics?${params.toString()}`);
-      // 404: the lyrics sources say this Track has no lyrics, so there is nothing to retry.
+      // 404: the lyrics sources searched and found no lyrics for this Track.
       if (res.status === 404) return [];
       if (!res.ok) throw new Error(`Lyrics request answered ${res.status}`);
       return (await res.json()).lyrics ?? [];
@@ -143,10 +143,20 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
             </div>
           </div>
         ) : !hasLyrics ? (
-          <div className="flex flex-1 items-center justify-center p-12 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-12 text-center">
             <p className="font-mono text-sm uppercase text-muted-foreground">
               Não encontramos a letra desta faixa. Escolha outra faixa.
             </p>
+            {/* The sources can be wrong about a Track that has lyrics, so asking again stays possible. */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => lyricsQuery.refetch()}
+              className="font-mono uppercase text-xs tracking-widest text-muted-foreground"
+            >
+              Tentar novamente
+            </Button>
           </div>
         ) : (
           <ScrollArea className="flex-1 min-h-0 w-full">
@@ -289,6 +299,8 @@ export function LyricsModal({
           'w-full sm:w-auto h-12 inline-flex items-center justify-center gap-2 rounded-none px-6',
           'font-mono text-xs font-bold uppercase tracking-widest transition-colors',
           'disabled:opacity-50 disabled:cursor-not-allowed',
+          // Locked (tour or signed out) stays clickable, to ask for sign-in, but looks disabled.
+          'aria-disabled:opacity-50 aria-disabled:cursor-not-allowed',
           'bg-muted hover:bg-muted/80 text-foreground border border-border'
         )}
       >
