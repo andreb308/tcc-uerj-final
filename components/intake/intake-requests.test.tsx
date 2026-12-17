@@ -1,8 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TrackSearchResult } from '@/lib/track-search';
-import { api, pause, renderIntake, submissions } from '@/test/intake/render-intake';
+import { api, pause, renderIntake, setSession, submissions } from '@/test/intake/render-intake';
 import { artistField, pickTrack, trackField } from '@/test/intake/steps';
+import { searchStatus } from './search-feedback';
 
 const HALO: TrackSearchResult = {
   id: 101,
@@ -97,6 +98,12 @@ describe.each([
     expect(await screen.findByText(idle)).toBeVisible();
     expect(screen.queryByText(empty)).not.toBeInTheDocument();
   });
+});
+
+it('reports a failed refetch of an empty search as failed, with a retry', () => {
+  // An empty result stays cached when a later refetch fails: the failure must still show.
+  expect(searchStatus(true, false, { data: [], isError: true })).toBe('failed');
+  expect(searchStatus(true, false, { data: [], isError: false })).toBe('empty');
 });
 
 it('does not report "no artists" for an artist filled in by picking a Track', async () => {
@@ -218,6 +225,40 @@ describe('lyrics', () => {
     await user.click(retryButton()!);
     expect(await screen.findByText('First line')).toBeVisible();
     expect(api.requests('lyrics')).toHaveLength(2);
+  });
+
+  it('says loading failed when asking again after "not found" fails', async () => {
+    api.fail('lyrics', 404);
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+    await openLyrics(user);
+    await screen.findByText(/Não encontramos a letra desta faixa/);
+
+    api.fail('lyrics', 500);
+    await user.click(retryButton()!);
+
+    expect(await screen.findByText(/Não foi possível carregar a letra/)).toBeVisible();
+    expect(screen.queryByText(/Não encontramos a letra/)).not.toBeInTheDocument();
+    expect(retryButton()).toBeVisible();
+  });
+
+  it('closes and clears the dialog when the session signs out', async () => {
+    api.respond('lyrics', LINES);
+    const { user } = renderIntake();
+    await pickTrack(user, 'halo', /Halo/);
+    await openLyrics(user);
+    await user.click(await screen.findByText('First line'));
+    expect(screen.getByText('1 linha selecionada')).toBeInTheDocument();
+
+    setSession('signed-out');
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument()
+    );
+    expect(submissions()).toEqual([]);
+
+    setSession('signed-in');
+    await openLyrics(user);
+    expect(await screen.findByText('0 linhas selecionadas')).toBeInTheDocument();
   });
 
   it('speaks Portuguese while lines are chosen', async () => {

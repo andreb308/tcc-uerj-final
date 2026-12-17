@@ -20,8 +20,10 @@ export function searchStatus(
 ): SearchStatus {
   if (!hasText) return 'idle';
   if (pending) return 'loading';
-  if (query.data) return query.data.length > 0 ? 'results' : 'empty';
-  return query.isError ? 'failed' : 'loading';
+  if (query.data?.length) return 'results';
+  // A failed refetch keeps an earlier empty result cached: that is a failure, not "nothing found".
+  if (query.isError) return 'failed';
+  return query.data ? 'empty' : 'loading';
 }
 
 interface SearchFeedbackProps {

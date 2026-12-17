@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Modal,
@@ -57,6 +57,20 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
     // Each request already asks every lyrics source, so the user decides about another one.
     retry: false,
   });
+  // Signing out while the dialog is open closes it and drops the selection, so nothing it holds
+  // can change the draft or ask for lyrics again.
+  const [wasLocked, setWasLocked] = useState(locked);
+  if (locked !== wasLocked) {
+    setWasLocked(locked);
+    if (locked) {
+      setSelectedLines(new Set());
+      setSelectAll(false);
+    }
+  }
+  useEffect(() => {
+    if (locked) setOpen(false);
+  }, [locked, setOpen]);
+
   const lyrics = lyricsQuery.data;
   const hasLyrics = Boolean(lyrics?.length);
 
@@ -88,8 +102,12 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
     setSelectedLines(newSelected);
   };
 
+  const retry = () => {
+    if (!locked) lyricsQuery.refetch();
+  };
+
   const handleConfirm = () => {
-    if (!lyrics) return;
+    if (locked || !lyrics) return;
 
     let selected: LyricLine[];
     if (selectAll) {
@@ -116,7 +134,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
       </div>
 
       <ModalContent className="flex-1 min-h-0 flex flex-col p-0 rounded-none bg-paper">
-        {lyricsQuery.isError && !lyrics ? (
+        {lyricsQuery.isError && !hasLyrics ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-12 text-center">
             <p className="font-mono text-sm uppercase text-muted-foreground">
               Não foi possível carregar a letra. Tente novamente.
@@ -124,7 +142,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
             <Button
               type="button"
               variant="outline"
-              onClick={() => lyricsQuery.refetch()}
+              onClick={retry}
               className="font-mono uppercase text-xs tracking-widest"
             >
               Tentar novamente
@@ -152,7 +170,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => lyricsQuery.refetch()}
+              onClick={retry}
               className="font-mono uppercase text-xs tracking-widest text-muted-foreground"
             >
               Tentar novamente
