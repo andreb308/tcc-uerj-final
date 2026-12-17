@@ -9,26 +9,16 @@ import { Button } from '@/components/ui/button';
 export type SearchStatus = 'idle' | 'loading' | 'results' | 'empty' | 'failed';
 
 /**
- * Searches and lyrics are retried once by themselves, quickly, then left to the user. Without a
- * connection they fail at once instead of waiting for one. Answers stay fresh for five minutes,
- * so reopening a list or refocusing the window doesn't ask the music services again.
- */
-export const REQUEST_OPTIONS = {
-  retry: 1,
-  networkMode: 'always',
-  staleTime: 5 * 60 * 1000,
-} as const;
-
-/**
- * The status of a search for `text`. `pending` is true while the user is still typing, so the
- * search for the latest text hasn't been sent yet.
+ * The status of a search. `hasText` is false when the user hasn't typed anything to search for.
+ * `pending` is true while the user is still typing, so the search for the latest text hasn't been
+ * sent yet.
  */
 export function searchStatus(
-  text: string,
+  hasText: boolean,
   pending: boolean,
   query: Pick<UseQueryResult<unknown[]>, 'data' | 'isError'>
 ): SearchStatus {
-  if (text.trim() === '') return 'idle';
+  if (!hasText) return 'idle';
   if (pending) return 'loading';
   if (query.data) return query.data.length > 0 ? 'results' : 'empty';
   return query.isError ? 'failed' : 'loading';
