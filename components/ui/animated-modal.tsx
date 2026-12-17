@@ -32,19 +32,25 @@ export function Modal({ children }: { children: ReactNode }) {
 export const ModalTrigger = ({
   children,
   className,
+  locked = false,
 }: {
   children: ReactNode;
   className?: string;
+  /** Shown and focusable, but doesn't open the modal. Unlike `disabled`, clicks still arrive. */
+  locked?: boolean;
 }) => {
   const { setOpen } = useModal();
   return (
     <button
       type="button"
+      aria-disabled={locked || undefined}
       className={cn(
         'px-4 py-2 rounded-md text-black dark:text-white text-center relative overflow-hidden',
         className
       )}
-      onClick={() => setOpen(true)}
+      onClick={() => {
+        if (!locked) setOpen(true);
+      }}
     >
       {children}
     </button>

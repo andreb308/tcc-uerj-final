@@ -41,15 +41,13 @@ interface FormFieldRowProps {
   label: string;
   htmlFor: string;
   children: React.ReactNode;
-  onClick?: () => void;
   isLocked?: boolean;
 }
 
-function FormFieldRow({ id, label, htmlFor, children, onClick, isLocked }: FormFieldRowProps) {
+function FormFieldRow({ id, label, htmlFor, children, isLocked }: FormFieldRowProps) {
   return (
     <div
       id={id}
-      onClick={onClick}
       className={`flex h-12 items-stretch border-b border-border ${
         isLocked ? 'cursor-pointer group hover:bg-muted/30 transition-colors' : ''
       }`}
@@ -154,7 +152,7 @@ function formatVerseSelection(lines: LyricLine[]): string {
 
 export function IntakeForm() {
   const router = useRouter();
-  const { isSignedIn } = useUser();
+  const { isLoaded, isSignedIn } = useUser();
   const { openSignIn } = useClerk();
   const { isActive: isTourActive } = useTour();
 
@@ -167,13 +165,19 @@ export function IntakeForm() {
   // State updates too late to stop a second submission in the same tick, so a ref is the guard.
   const submittingRef = useRef(false);
 
-  // The tour shows its preset, and the form is empty again when the tour ends.
-  const [wasTourActive, setWasTourActive] = useState(isTourActive);
-  if (isTourActive !== wasTourActive) {
-    setWasTourActive(isTourActive);
-    setDraft(isTourActive ? TOUR_DRAFT : EMPTY_DRAFT);
-    setSearchText(NO_SEARCH);
-  }
+  // Nothing can be changed while the session loads, without a session, or during the tour. Only
+  // a signed-out user outside the tour is asked to sign in.
+  const access: 'loading' | 'signed-out' | 'signed-in' = !isLoaded
+    ? 'loading'
+    : isSignedIn
+      ? 'signed-in'
+      : 'signed-out';
+  const isReadOnly = isTourActive || access !== 'signed-in';
+  const needsSignIn = access === 'signed-out' && !isTourActive;
+
+  // The tour displays its preset in place of the draft and never writes it there, so the draft
+  // is back as it was when the tour ends.
+  const shown = isTourActive ? TOUR_DRAFT : draft;
 
   const updateDraft = (changes: Partial<IntakeDraft>) =>
     setDraft((current) => ({ ...current, ...changes }));
@@ -206,7 +210,7 @@ export function IntakeForm() {
   const debouncedSearch = useDebounced(searchText, SEARCH_DEBOUNCE_MS);
   const searchArtist = debouncedSearch.artist.trim();
   const searchTitle = debouncedSearch.title.trim();
-  const canSearch = Boolean(isSignedIn && !isTourActive);
+  const canSearch = !isReadOnly;
 
   const artistQuery = useQuery({
     queryKey: ['artist-search', searchArtist],
@@ -246,29 +250,31 @@ export function IntakeForm() {
   const artistResults = artistStatus === 'results' ? (artistQuery.data ?? []) : [];
   const trackResults = trackStatus === 'results' ? (trackQuery.data ?? []) : [];
 
-  const handleLockedClick = (e?: React.SyntheticEvent) => {
-    if (isTourActive) return;
-    if (!isSignedIn) {
-      if (e?.target && 'blur' in e.target && typeof (e.target as HTMLElement).blur === 'function') {
-        (e.target as HTMLElement).blur();
-      }
-      if (document.activeElement && 'blur' in document.activeElement && typeof (document.activeElement as HTMLElement).blur === 'function') {
-        (document.activeElement as HTMLElement).blur();
-      }
-      toast.info('Faça login para pesquisar faixas e gerar análises.');
-      openSignIn();
-    }
+  const promptSignIn = () => {
+    toast.info('Faça login para pesquisar faixas e gerar análises.');
+    openSignIn();
+  };
+
+  // The one handler for every click on a read-only form, wherever it lands. Cancelling the click
+  // keeps a label from passing it on to its field, which would ask a second time, and keeps
+  // buttons from submitting.
+  const handleReadOnlyClick = (event: React.MouseEvent) => {
+    if (!isReadOnly) return;
+    event.preventDefault();
+    if (needsSignIn) promptSignIn();
+  };
+
+  const handleReadOnlyKeyDown = (event: React.KeyboardEvent) => {
+    if (!needsSignIn || (event.key !== 'Enter' && event.key !== ' ')) return;
+    // A button turns these keys into a click, which handleReadOnlyClick answers.
+    if (event.target instanceof HTMLButtonElement && !event.repeat) return;
+    event.preventDefault();
+    if (!event.repeat) promptSignIn();
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (submittingRef.current) return;
-
-    if (!isSignedIn) {
-      toast.info('Faça login para processar análises em tempo real.');
-      openSignIn();
-      return;
-    }
+    if (isReadOnly || submittingRef.current) return;
 
     const { track, verseSelection, targetLanguage } = draft;
     const intake = intakeFormSchema.safeParse({
@@ -299,48 +305,48 @@ export function IntakeForm() {
     }
 
     // Keep ignoring submissions while the page changes.
-    toast.success('Protocol executed successfully!');
+    toast.success('Protocolo iniciado com sucesso!');
     router.push(`/report/${reportId}`);
   };
 
-  const isFormLocked = !isSignedIn && !isTourActive;
-
   return (
-    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col relative">
+    <form
+      onSubmit={handleSubmit}
+      onClick={handleReadOnlyClick}
+      onKeyDown={handleReadOnlyKeyDown}
+      className="flex min-h-0 flex-1 flex-col relative"
+    >
       {/* Artist ID */}
       <FormFieldRow
         id="artist-id-row"
         label="Artist_Name"
         htmlFor="artist-id"
-        onClick={isFormLocked ? handleLockedClick : undefined}
-        isLocked={isFormLocked}
+        isLocked={needsSignIn}
       >
         <Combobox
           items={artistResults.map((a) => a.name)}
           filter={null}
-          value={draft.artistText || null}
-          inputValue={draft.artistText}
+          value={shown.artistText || null}
+          inputValue={shown.artistText}
+          readOnly={isReadOnly}
           onInputValueChange={(text, details) => {
-            if (isFormLocked || isTourActive) return;
+            if (isReadOnly) return;
             if (isUserEdit(details)) changeArtist(text);
           }}
           onValueChange={(name) => {
-            if (isFormLocked || isTourActive) return;
+            if (isReadOnly) return;
             if (name) changeArtist(name);
           }}
         >
           <ComboboxInput
             id="artist-id"
-            placeholder="ENTER_NAME..."
+            placeholder="DIGITE O ARTISTA..."
             showTrigger={false}
-            readOnly={isFormLocked || isTourActive}
-            onClick={isFormLocked ? handleLockedClick : undefined}
-            onKeyDown={isFormLocked ? (e) => { if (e.key === 'Enter' || e.key === ' ') handleLockedClick(e); } : undefined}
             className={`h-full w-full border-0 bg-transparent text-sm placeholder:uppercase placeholder:text-muted-foreground/50 focus-visible:ring-0 ${
-              isFormLocked ? 'cursor-pointer select-none' : ''
+              needsSignIn ? 'cursor-pointer select-none' : ''
             }`}
           />
-          {!isFormLocked && !isTourActive && (
+          {!isReadOnly && (
             <ComboboxContent>
               <SearchFeedback
                 status={artistStatus}
@@ -370,37 +376,34 @@ export function IntakeForm() {
         id="track-title-row"
         label="Track_Title"
         htmlFor="track-title"
-        onClick={isFormLocked ? handleLockedClick : undefined}
-        isLocked={isFormLocked}
+        isLocked={needsSignIn}
       >
         <Combobox
           items={trackResults}
           filter={null}
-          value={draft.track}
+          value={shown.track}
           itemToStringLabel={(track) => track.title}
           isItemEqualToValue={(track, selected) => track.id === selected.id}
-          inputValue={draft.titleText}
+          inputValue={shown.titleText}
+          readOnly={isReadOnly}
           onInputValueChange={(text, details) => {
-            if (isFormLocked || isTourActive) return;
+            if (isReadOnly) return;
             if (isUserEdit(details)) changeTitle(text);
           }}
           onValueChange={(track) => {
-            if (isFormLocked || isTourActive) return;
+            if (isReadOnly) return;
             if (track) pickTrack(track);
           }}
         >
           <ComboboxInput
             id="track-title"
-            placeholder="ENTER_TITLE..."
+            placeholder="DIGITE O TÍTULO..."
             showTrigger={false}
-            readOnly={isFormLocked || isTourActive}
-            onClick={isFormLocked ? handleLockedClick : undefined}
-            onKeyDown={isFormLocked ? (e) => { if (e.key === 'Enter' || e.key === ' ') handleLockedClick(e); } : undefined}
             className={`h-full w-full border-0 bg-transparent text-sm placeholder:uppercase placeholder:text-muted-foreground/50 focus-visible:ring-0 ${
-              isFormLocked ? 'cursor-pointer select-none' : ''
+              needsSignIn ? 'cursor-pointer select-none' : ''
             }`}
           />
-          {!isFormLocked && !isTourActive && (
+          {!isReadOnly && (
             <ComboboxContent>
               <SearchFeedback
                 status={trackStatus}
@@ -420,7 +423,7 @@ export function IntakeForm() {
                       <div className="relative size-10 shrink-0 overflow-hidden rounded-sm border border-border">
                         <Image
                           src={track.albumCover.small}
-                          alt={`${track.title} album cover`}
+                          alt={`Capa do álbum de ${track.title}`}
                           fill
                           className="object-cover"
                           sizes="40px"
@@ -428,7 +431,7 @@ export function IntakeForm() {
                       </div>
                     ) : (
                       <div className="size-10 shrink-0 rounded-sm border border-border bg-muted flex items-center justify-center text-[10px] text-muted-foreground uppercase font-mono">
-                        No Art
+                        Sem capa
                       </div>
                     )}
                     <div className="flex flex-col min-w-0 leading-tight">
@@ -448,22 +451,21 @@ export function IntakeForm() {
         id="target-lang-row"
         label="Target_Lang"
         htmlFor="target-lang"
-        onClick={isFormLocked ? handleLockedClick : undefined}
-        isLocked={isFormLocked}
+        isLocked={needsSignIn}
       >
         <Select
-          value={draft.targetLanguage}
+          value={shown.targetLanguage}
+          readOnly={isReadOnly}
           onValueChange={(val) => {
-            if (isFormLocked || isTourActive) return;
+            if (isReadOnly) return;
             if (val) updateDraft({ targetLanguage: val });
           }}
         >
           <SelectTrigger
-            onClick={isFormLocked ? handleLockedClick : undefined}
-            onKeyDown={isFormLocked ? (e) => { if (e.key === 'Enter' || e.key === ' ') handleLockedClick(e); } : undefined}
+            id="target-lang"
             className="h-full w-full border-0 bg-transparent text-sm focus-visible:ring-0 cursor-pointer"
           >
-            <SelectValue placeholder="Select language..." />
+            <SelectValue placeholder="Selecione o idioma..." />
           </SelectTrigger>
           <SelectContent>
             {Object.entries(TargetLanguage).map(([key, value]) => (
@@ -475,29 +477,33 @@ export function IntakeForm() {
         </Select>
       </FormFieldRow>
 
-      {/* Artifact Data (Lyrics) */}
-      <div id="artifact-data-container" className="flex min-h-0 flex-1 flex-col border-b border-border">
+      {/* Verse Selection */}
+      <section
+        id="artifact-data-container"
+        aria-labelledby="verse-selection-label"
+        className="flex min-h-0 flex-1 flex-col border-b border-border"
+      >
         <div className="flex items-center justify-between border-b border-border bg-muted px-4 py-2">
-          <Label
-            htmlFor="artifact-data"
-            className="text-xs uppercase tracking-wider text-foreground"
+          <span
+            id="verse-selection-label"
+            className="text-xs leading-none uppercase tracking-wider text-foreground"
           >
-            Artifact_Data (Lyrics)
-          </Label>
+            Verse_Selection
+          </span>
           <span className="text-[10px] uppercase text-foreground/60">RAW_TEXT_ONLY</span>
         </div>
 
         {/* Action Row & Artifact Data Area */}
-        {draft.verseSelection ? (
+        {shown.verseSelection ? (
           <ScrollArea className="relative h-[300px] w-full border-0 bg-background p-4 overflow-hidden">
             <pre className="whitespace-pre-wrap font-mono text-sm leading-relaxed text-foreground select-text">
-              {draft.verseSelection}
+              {shown.verseSelection}
             </pre>
             <Button
               type="button"
               variant="outline"
               onClick={() => {
-                if (isFormLocked || isTourActive) return;
+                if (isReadOnly) return;
                 updateDraft({ verseSelection: '' });
               }}
               className="absolute bottom-2 right-2 hover:bg-destructive hover:text-secondary text-xs font-bold bg-destructive/20 text-foreground font-mono uppercase hover:underline cursor-pointer"
@@ -507,18 +513,17 @@ export function IntakeForm() {
           </ScrollArea>
         ) : (
           <div
-            onClick={isFormLocked ? handleLockedClick : undefined}
             className={`flex min-h-64 flex-1 flex-col items-center justify-center bg-background p-6 ${
-              isFormLocked ? 'cursor-pointer' : ''
+              needsSignIn ? 'cursor-pointer' : ''
             }`}
           >
-            {draft.track ? (
+            {shown.track ? (
               <div className="flex flex-col items-center gap-6">
-                {draft.track.albumCover?.medium && (
+                {shown.track.albumCover?.medium && (
                   <div className="relative size-32 overflow-hidden rounded-md border border-border shadow-md">
                     <Image
-                      src={draft.track.albumCover.medium}
-                      alt={`${draft.track.title} album cover`}
+                      src={shown.track.albumCover.medium}
+                      alt={`Capa do álbum de ${shown.track.title}`}
                       fill
                       className="object-cover"
                       sizes="128px"
@@ -529,22 +534,23 @@ export function IntakeForm() {
                   <div className="flex items-center gap-2 text-destructive">
                     <span className="h-2 w-2 rounded-full bg-destructive animate-pulse" />
                     <span className="font-mono text-xs font-bold uppercase tracking-widest">
-                      Target Acquired
+                      Faixa selecionada
                     </span>
                   </div>
                   <span className="font-mono text-[10px] uppercase text-muted-foreground text-center max-w-[280px] truncate">
-                    {draft.track.title} by {draft.track.artist}
+                    {shown.track.title} de {shown.track.artist}
                   </span>
                   <span className="font-mono text-[10px] uppercase text-muted-foreground/60">
-                    Protocol ready for extraction
+                    Pronto para extrair a letra
                   </span>
                 </div>
 
                 <LyricsModal
-                  key={draft.track.id}
-                  songId={draft.track.id}
-                  songTitle={draft.track.title}
-                  artistName={draft.track.artist}
+                  key={shown.track.id}
+                  songId={shown.track.id}
+                  songTitle={shown.track.title}
+                  artistName={shown.track.artist}
+                  locked={isReadOnly}
                   onConfirm={(lines) =>
                     updateDraft({ verseSelection: formatVerseSelection(lines) })
                   }
@@ -552,7 +558,7 @@ export function IntakeForm() {
               </div>
             ) : (
               <div className="flex flex-col items-center gap-2 text-muted-foreground/40">
-                {isFormLocked ? (
+                {needsSignIn ? (
                   <div className="flex flex-col items-center gap-3 text-center p-4">
                     <div className="size-14 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-sm mb-1">
                       <LockKeyIcon className="size-7" />
@@ -567,7 +573,6 @@ export function IntakeForm() {
                     </div>
                     <Button
                       type="button"
-                      onClick={handleLockedClick}
                       className="mt-2 font-mono text-xs font-bold uppercase tracking-wider px-6 cursor-pointer"
                     >
                       [ FAZER LOGIN / CRIAR CONTA ]
@@ -576,10 +581,10 @@ export function IntakeForm() {
                 ) : (
                   <>
                     <span className="font-mono text-sm uppercase tracking-widest">
-                      Awaiting Track Selection
+                      Aguardando a escolha da faixa
                     </span>
                     <span className="font-mono text-[10px] uppercase">
-                      Input artist and title to proceed
+                      Busque e selecione uma faixa para continuar
                     </span>
                   </>
                 )}
@@ -587,7 +592,7 @@ export function IntakeForm() {
             )}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Execute Button */}
       <Button
@@ -599,7 +604,7 @@ export function IntakeForm() {
       >
         {isSubmitting
           ? '[ EXECUTANDO PROTOCOLO... ]'
-          : isFormLocked
+          : needsSignIn
             ? '[ ENTRAR PARA EXECUTAR PROTOCOLO ]'
             : '[ EXECUTE PROTOCOL ]'}
         <ArrowRightIcon className="size-3" weight="bold" />

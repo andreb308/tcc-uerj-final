@@ -27,10 +27,12 @@ interface LyricsModalProps {
   songTitle: string;
   artistName: string;
   onConfirm: (selectedLines: LyricLine[]) => void;
+  /** Read-only Intake: the dialog doesn't open and no lyrics are requested. */
+  locked?: boolean;
 }
 
 // Inner component that handles fetching and selecting lyrics once the modal is open
-function LyricsSelector({ songId, songTitle, artistName, onConfirm }: LyricsModalProps) {
+function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: LyricsModalProps) {
   const { setOpen } = useModal();
   const [selectedLines, setSelectedLines] = useState<Set<number>>(new Set());
   const [selectAll, setSelectAll] = useState(false);
@@ -51,7 +53,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm }: LyricsModa
       return res.json();
     },
     // Only fetch if a valid songId is provided
-    enabled: !!songId && songId > 0,
+    enabled: !locked && !!songId && songId > 0,
   });
 
   const toggleLine = (index: number) => {
@@ -251,10 +253,17 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm }: LyricsModa
   );
 }
 
-export function LyricsModal({ songId, songTitle, artistName, onConfirm }: LyricsModalProps) {
+export function LyricsModal({
+  songId,
+  songTitle,
+  artistName,
+  onConfirm,
+  locked = false,
+}: LyricsModalProps) {
   return (
     <Modal>
       <ModalTrigger
+        locked={locked}
         className={cn(
           'w-full sm:w-auto h-12 inline-flex items-center justify-center gap-2 rounded-none px-6',
           'font-mono text-xs font-bold uppercase tracking-widest transition-colors',
@@ -270,6 +279,7 @@ export function LyricsModal({ songId, songTitle, artistName, onConfirm }: Lyrics
         songTitle={songTitle}
         artistName={artistName}
         onConfirm={onConfirm}
+        locked={locked}
       />
     </Modal>
   );
