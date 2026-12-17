@@ -9,6 +9,7 @@ const HALO: TrackSearchResult = {
   title: 'Halo',
   artist: 'Beyoncé',
   fullTitle: 'Halo by Beyoncé',
+  albumCover: null,
 };
 
 const retryButton = () => screen.queryByRole('button', { name: 'Tentar novamente' });
