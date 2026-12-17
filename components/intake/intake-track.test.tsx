@@ -27,7 +27,7 @@ const HELLO_ADELE = track(2, 'Hello', 'Adele');
 const HELLO_LIONEL = track(3, 'Hello', 'Lionel Richie');
 
 const verseSelection = () => screen.queryByText(/\[\d+\] .* line/);
-const languageMenu = () => screen.getAllByRole('combobox')[2];
+const languageMenu = () => screen.getByRole('combobox', { name: 'Target_Lang' });
 
 beforeEach(() => {
   api.respond('artists', [
@@ -46,7 +46,7 @@ describe('choosing a Track', () => {
     const { user } = renderIntake();
 
     await pickTrack(user, 'hello', /Adele/);
-    expect(await screen.findByText('Hello by Adele')).toBeVisible();
+    expect(await screen.findByText('Hello de Adele')).toBeVisible();
 
     await chooseLines(user, 'Adele first line');
     await user.click(executeButton());
@@ -98,12 +98,12 @@ describe('choosing a Track', () => {
     const { user } = renderIntake();
 
     await pickTrack(user, 'hello', /No Limit/);
-    expect(await screen.findByText('Hello by No Limit')).toBeVisible();
+    expect(await screen.findByText('Hello de No Limit')).toBeVisible();
     await pause(400);
     await user.click(trackField());
     await user.click(await screen.findByRole('option', { name: /Lionel Richie/ }));
 
-    expect(await screen.findByText('Hello by Lionel Richie')).toBeVisible();
+    expect(await screen.findByText('Hello de Lionel Richie')).toBeVisible();
     expect(artistField()).toHaveValue('Lionel Richie');
     expect(trackField()).toHaveValue('Hello');
   });
@@ -116,7 +116,7 @@ describe('choosing a Track', () => {
     await user.click(trackField());
     await user.click(await screen.findByRole('option', { name: /Neil Diamond/ }));
 
-    expect(await screen.findByText('Hello Again by Neil Diamond')).toBeVisible();
+    expect(await screen.findByText('Hello Again de Neil Diamond')).toBeVisible();
     expect(trackField()).toHaveValue('Hello Again');
   });
 });
@@ -179,7 +179,7 @@ describe('changing a complete Intake', () => {
     expect(artistField()).toHaveValue('No Limit');
     expect(trackField()).toHaveValue('Hellos');
     expect(verseSelection()).not.toBeInTheDocument();
-    expect(screen.queryByText('Hello by No Limit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hello de No Limit')).not.toBeInTheDocument();
   });
 
   it('clears the Verse Selection when another Track is picked', async () => {
@@ -189,7 +189,7 @@ describe('changing a complete Intake', () => {
     await user.click(await screen.findByRole('option', { name: /Lionel Richie/ }));
 
     expect(verseSelection()).not.toBeInTheDocument();
-    expect(await screen.findByText('Hello by Lionel Richie')).toBeVisible();
+    expect(await screen.findByText('Hello de Lionel Richie')).toBeVisible();
   });
 
   it('keeps the Track and Verse Selection when the target language changes', async () => {
