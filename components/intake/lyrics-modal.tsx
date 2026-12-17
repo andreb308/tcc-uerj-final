@@ -299,6 +299,8 @@ export function LyricsModal({
           'w-full sm:w-auto h-12 inline-flex items-center justify-center gap-2 rounded-none px-6',
           'font-mono text-xs font-bold uppercase tracking-widest transition-colors',
           'disabled:opacity-50 disabled:cursor-not-allowed',
+          // Locked (tour or signed out) stays clickable, to ask for sign-in, but looks disabled.
+          'aria-disabled:opacity-50 aria-disabled:cursor-not-allowed',
           'bg-muted hover:bg-muted/80 text-foreground border border-border'
         )}
       >
