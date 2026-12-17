@@ -15,7 +15,12 @@ import {
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query';
 import { useAuth } from '@clerk/nextjs';
 
 import type { ReportData, ReportRecord } from '@/lib/schemas/report';
@@ -26,6 +31,7 @@ import {
   LyricsInspectorSheet,
   parseLyrics,
 } from '@/components/report/lyrics-inspector-sheet';
+import { ReportSkeleton } from '@/components/report/report-skeleton';
 import { cn } from '@/lib/utils';
 
 export default function ReportPage() {
@@ -65,7 +71,10 @@ export default function ReportPage() {
   const isOwner = isLoaded && !!clientUserId && clientUserId === report.userId;
 
   // Owner only: the server refuses everyone else, and reports that are complete or generating.
+  // Keyed so its progress can be read from the mutation cache below.
+  const generationKey = ['report-generation', id];
   const generation = useMutation({
+    mutationKey: generationKey,
     mutationFn: () => startReportGenerationAction(id),
     onSuccess: (result) => {
       if ('report' in result) {
@@ -90,23 +99,14 @@ export default function ReportPage() {
     }
   }, [shouldAutoStart, startGeneration]);
 
-  if (generation.isPending || (report.status === 'generating' && !isStalled)) {
-    return <ReportProtocolState report={report} state="generating" />;
-  }
-
-  // The start request itself failed (network, server error) before the report was claimed: it
-  // is still pending, so offer the Owner a retry instead of waiting on it forever.
-  const startFailed = isOwner && report.status === 'pending' && generation.isError;
-
-  if (report.status === 'error' || isStalled || startFailed) {
-    return (
-      <ReportProtocolState
-        report={report}
-        state={isStalled ? 'stalled' : 'error'}
-        onRerun={isOwner ? () => generation.mutate() : undefined}
-      />
-    );
-  }
+  // Progress of the latest run, read from the mutation cache rather than from `generation`:
+  // in development, React Strict Mode remounts the page and the mutation's own observer never
+  // reattaches, so `generation.isPending` would stay true after the run finished.
+  const generationRuns = useMutationState({
+    filters: { mutationKey: generationKey },
+    select: (run) => run.state.status,
+  });
+  const latestRun = generationRuns.at(-1);
 
   if (report.status === 'complete' && report.reportData) {
     return (
@@ -118,13 +118,36 @@ export default function ReportPage() {
     );
   }
 
+  // The start request itself failed (network, server error) before the report was claimed: it
+  // is still pending, so offer the Owner a retry instead of waiting on it forever.
+  const startFailed = isOwner && report.status === 'pending' && latestRun === 'error';
+
+  // A rerun in flight wins over the error it is replacing: the report stays `error` (or stalled)
+  // until the server claims it, and it isn't polled meanwhile.
+  const runInFlight = latestRun === 'pending';
+
+  if (!runInFlight && (report.status === 'error' || isStalled || startFailed)) {
+    return (
+      <ReportProtocolState
+        report={report}
+        state={isStalled ? 'stalled' : 'error'}
+        onRerun={isOwner ? () => generation.mutate() : undefined}
+      />
+    );
+  }
+
+  if (runInFlight || report.status === 'generating') {
+    return <ReportProtocolState report={report} state="generating" />;
+  }
+
   return <ReportProtocolState report={report} state="pending" />;
 }
 
 /**
  * Shown while an Analysis Report has no contents to display: waiting for the Protocol, running
  * it, after it failed, or after a run was cut off without finishing. Only the Owner is offered a
- * rerun from `error` or `stalled`.
+ * rerun from `error` or `stalled`. The card sits like a modal over a dimmed skeleton of the
+ * report; the site header stays above both and usable. Print keeps only the card.
  */
 function ReportProtocolState({
   report,
@@ -159,56 +182,63 @@ function ReportProtocolState({
   }[state];
 
   return (
-    <main className="grow flex flex-col items-center justify-center w-full max-w-[1400px] mx-auto p-8">
-      <div
-        className="w-full max-w-xl border border-ink bg-background shadow-panel p-8 font-mono text-center flex flex-col items-center gap-4"
-        role={state === 'error' || state === 'stalled' ? 'alert' : 'status'}
-        aria-live="polite"
-      >
-        <span className="text-xs uppercase tracking-widest text-muted-foreground">
-          Analysis_Report // {report.id}
-        </span>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase leading-tight">
-          {report.trackTitle} {'//'} {report.artist}
-        </h1>
-        <div className="flex items-center gap-2">
-          {state === 'error' || state === 'stalled' ? (
-            <WarningIcon className="size-5 text-alert" weight="bold" aria-hidden="true" />
-          ) : (
-            <CircleNotchIcon
-              className={cn('size-5', state === 'generating' && 'animate-spin')}
-              weight="bold"
-              aria-hidden="true"
-            />
-          )}
-          <h2
-            className={cn(
-              'text-lg font-bold uppercase',
-              state === 'error' || state === 'stalled' ? 'text-alert' : 'text-foreground'
+    <main className="grow flex flex-col">
+      <div aria-hidden="true" inert className="grow flex flex-col print:hidden">
+        <ReportSkeleton />
+      </div>
+      {/* Below the sticky site header (z-50), so the header stays visible and usable. */}
+      <div aria-hidden="true" className="fixed inset-0 z-40 bg-ink/65 print:hidden" />
+      <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto px-4 pt-16 pb-4 sm:px-8 print:static print:p-8">
+        <div
+          className="w-full max-w-xl border border-ink bg-background shadow-panel p-8 font-mono text-center flex flex-col items-center gap-4"
+          role={state === 'error' || state === 'stalled' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          <span className="text-xs uppercase tracking-widest text-muted-foreground">
+            Analysis_Report // {report.id}
+          </span>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase leading-tight">
+            {report.trackTitle} {'//'} {report.artist}
+          </h1>
+          <div className="flex items-center gap-2">
+            {state === 'error' || state === 'stalled' ? (
+              <WarningIcon className="size-5 text-alert" weight="bold" aria-hidden="true" />
+            ) : (
+              <CircleNotchIcon
+                className={cn('size-5', state === 'generating' && 'animate-spin')}
+                weight="bold"
+                aria-hidden="true"
+              />
             )}
-          >
-            {copy.title}
-          </h2>
-        </div>
-        <p className="text-sm text-muted-foreground">{copy.body}</p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
-          {onRerun && (
-            <button
-              type="button"
-              onClick={onRerun}
-              className="cursor-pointer inline-flex items-center gap-2 border-2 border-ink bg-primary text-primary-foreground px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-background hover:text-foreground"
+            <h2
+              className={cn(
+                'text-lg font-bold uppercase',
+                state === 'error' || state === 'stalled' ? 'text-alert' : 'text-foreground'
+              )}
             >
-              <ArrowClockwiseIcon className="h-4 w-4" weight="bold" aria-hidden="true" />
-              Rerun Protocol
-            </button>
-          )}
-          <Link
-            href="/"
-            className="cursor-pointer inline-flex items-center gap-2 border border-ink bg-paper px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-ink hover:text-paper"
-          >
-            <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-            Return to Homepage
-          </Link>
+              {copy.title}
+            </h2>
+          </div>
+          <p className="text-sm text-muted-foreground">{copy.body}</p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+            {onRerun && (
+              <button
+                type="button"
+                onClick={onRerun}
+                className="cursor-pointer inline-flex items-center gap-2 border-2 border-ink bg-primary text-primary-foreground px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-background hover:text-foreground"
+              >
+                <ArrowClockwiseIcon className="h-4 w-4" weight="bold" aria-hidden="true" />
+                Rerun Protocol
+              </button>
+            )}
+            <Link
+              href="/"
+              className="cursor-pointer inline-flex items-center gap-2 border border-ink bg-paper px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-ink hover:text-paper"
+            >
+              <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
+              Return to Homepage
+            </Link>
+          </div>
         </div>
       </div>
     </main>
