@@ -13,6 +13,13 @@ import {
 } from '@/components/report/report-layout';
 import { cn } from '@/lib/utils';
 
+const metadataPlaceholders = [
+  { label: 'ALBUM:', valueWidth: 'w-[24ch]' },
+  { label: 'GENRE:', valueWidth: 'w-[10ch]' },
+  { label: 'YEAR:', valueWidth: 'w-[4ch]' },
+  { label: 'KEY:', valueWidth: 'w-[9ch]' },
+];
+
 /**
  * The shape of an Analysis Report whose contents are still to come, laid out like the finished
  * report. Given the report, it shows its real cover, Track title and artist where the finished
@@ -45,11 +52,15 @@ export function ReportSkeleton({
               <ReportCover albumCover={report?.albumCover} />
             </div>
           }
-          metadata={['w-36', 'w-24', 'w-20', 'w-16'].map((width) => (
-            <div key={width}>
-              <SkeletonBlock className={cn('inline-block h-3 align-middle', width)} />
+          // The real labels, with blocks the width of typical values, so the rows wrap and
+          // stand as tall as a finished report's with a one-line album.
+          metadata={metadataPlaceholders.map(({ label, valueWidth }, index) => (
+            <div key={label} className={cn(index === 0 && 'max-w-xs sm:max-w-sm md:max-w-md truncate')}>
+              <span className="text-muted-foreground">{label}</span>{' '}
+              <SkeletonBlock className={cn('inline-block h-[0.75em] align-middle', valueWidth)} />
             </div>
           ))}
+          // The height of the real Inspect Lyrics button.
           actions={<SkeletonBlock className="h-10 sm:h-11 w-44 print:hidden" />}
         />
 
