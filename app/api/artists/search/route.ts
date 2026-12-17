@@ -58,10 +58,17 @@ export interface MBTag {
 }
 
 import { NextRequest, NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 
 const MB_API_BASE = 'https://musicbrainz.org/ws/2';
 
+// Signed-in callers only (401 otherwise), so strangers can't use this as a free proxy.
 export async function GET(request: NextRequest) {
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json({ error: 'Sign in to search artists' }, { status: 401 });
+  }
+
   const query = request.nextUrl.searchParams.get('q');
 
   if (!query || query.trim().length < 1) {
