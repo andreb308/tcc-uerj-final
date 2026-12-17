@@ -1,3 +1,5 @@
+'use client';
+
 import type { ReactNode } from 'react';
 import { FingerprintIcon } from '@phosphor-icons/react';
 
