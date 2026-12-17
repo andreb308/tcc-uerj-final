@@ -46,7 +46,7 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
         title: songTitle,
       });
       const res = await fetch(`/api/songs/lyrics?${params.toString()}`);
-      // 404: the lyrics sources say this Track has no lyrics, so there is nothing to retry.
+      // 404: the lyrics sources searched and found no lyrics for this Track.
       if (res.status === 404) return [];
       if (!res.ok) throw new Error(`Lyrics request answered ${res.status}`);
       return (await res.json()).lyrics ?? [];
@@ -143,10 +143,20 @@ function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: Ly
             </div>
           </div>
         ) : !hasLyrics ? (
-          <div className="flex flex-1 items-center justify-center p-12 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-12 text-center">
             <p className="font-mono text-sm uppercase text-muted-foreground">
               Não encontramos a letra desta faixa. Escolha outra faixa.
             </p>
+            {/* The sources can be wrong about a Track that has lyrics, so asking again stays possible. */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => lyricsQuery.refetch()}
+              className="font-mono uppercase text-xs tracking-widest text-muted-foreground"
+            >
+              Tentar novamente
+            </Button>
           </div>
         ) : (
           <ScrollArea className="flex-1 min-h-0 w-full">

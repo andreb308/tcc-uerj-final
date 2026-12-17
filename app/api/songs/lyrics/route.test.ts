@@ -65,30 +65,45 @@ describe('GET /api/songs/lyrics', () => {
   });
 
   describe('when no source returns lyrics', () => {
-    // What the sources really answered for an invented song: most said it doesn't exist (404 or a
-    // redirect away from the song page), while Genius refused and lyrics.ovh timed out.
-    const unknownSong = (url: string) => {
-      if (url.includes('genius.com')) return new Response('Forbidden', { status: 403 });
-      if (url.includes('paroles.net')) return Response.redirect('https://www.paroles.net/', 302);
-      if (url.includes('solr.sscdn.co')) return new Response('cb({"response":{"docs":[]}})');
-      return new Response('Not Found', { status: 404 });
-    };
+    const ALL_SCRAPED = '?providers=genius,azlyrics,parolesnet,lyricsmania,letras';
+    // A followed redirect arrives as the page it led to.
+    const redirectedHome = () =>
+      Object.defineProperty(new Response('home'), 'redirected', { value: true });
 
-    it('answers 404 when most sources say the lyrics do not exist', async () => {
+    it('answers 404 when most sources searched and found no such song', async () => {
       signInAs(OWNER);
       fetchStub.mockImplementation(async (input) => {
-        const res = unknownSong(String(input));
-        // A followed redirect arrives as the page it led to.
-        if (res.status === 302)
-          return Object.defineProperty(new Response('home'), 'redirected', { value: true });
-        return res;
+        const url = String(input);
+        // Searches that answered "no match": Genius's API and Letras's index.
+        if (url.includes('genius.com/api')) return Response.json({ response: { sections: [] } });
+        if (url.includes('solr.sscdn.co')) return new Response('cb({"response":{"docs":[]}})');
+        // A song page that only says it has no lyrics.
+        if (url.includes('paroles.net'))
+          return new Response('<div class="song-text">Paroles introuvables</div>');
+        return new Response('Not Found', { status: 404 });
       });
 
-      const res = await getLyrics(
-        '?artist=Nobody&title=Unknown&providers=genius,azlyrics,parolesnet,lyricsmania,letras'
-      );
+      const res = await getLyrics(`${ALL_SCRAPED}&artist=Nobody&title=Unknown`);
 
       expect(res.status).toBe(404);
+    });
+
+    // A source that builds the song's address from the artist and title only guessed it: a
+    // missing page there says the guess was wrong, not that the song has no lyrics.
+    it('answers 500, so the user can retry, when only guessed song pages were missing', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('genius.com')) return new Response('Forbidden', { status: 403 });
+        if (url.includes('solr.sscdn.co')) return new Response('Unavailable', { status: 503 });
+        if (url.includes('paroles.net')) return redirectedHome();
+        if (url.includes('letras.mus.br')) return new Response('Gone', { status: 410 });
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const res = await getLyrics(`${ALL_SCRAPED}&artist=Beyoncé&title=Halo`);
+
+      expect(res.status).toBe(500);
     });
 
     it('answers 500 when the sources could not be asked', async () => {
@@ -104,13 +119,14 @@ describe('GET /api/songs/lyrics', () => {
 
     it('answers 500 when as many sources failed as said the lyrics do not exist', async () => {
       signInAs(OWNER);
-      fetchStub.mockImplementation(async (input) =>
-        String(input).includes('azlyrics')
-          ? new Response('Not Found', { status: 404 })
-          : new Response('Too many requests', { status: 429 })
-      );
+      fetchStub.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('solr.sscdn.co')) return new Response('cb({"response":{"docs":[]}})');
+        if (url.includes('letras.mus.br')) return new Response('Not Found', { status: 404 });
+        return new Response('Too many requests', { status: 429 });
+      });
 
-      const res = await getLyrics('?artist=Adele&title=Throttled&providers=azlyrics,parolesnet');
+      const res = await getLyrics('?artist=Adele&title=Throttled&providers=letras,parolesnet');
 
       expect(res.status).toBe(500);
     });
