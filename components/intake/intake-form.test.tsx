@@ -11,6 +11,13 @@ import {
   submissions,
   visitedPages,
 } from '@/test/intake/render-intake';
+import {
+  artistField,
+  chooseLines,
+  executeButton,
+  pickTrack,
+  trackField,
+} from '@/test/intake/steps';
 
 const HALO: TrackSearchResult = {
   id: 101,
@@ -23,9 +30,6 @@ const HALO: TrackSearchResult = {
   },
 };
 
-const artistField = () => screen.getByLabelText('Artist_Name');
-const trackField = () => screen.getByLabelText('Track_Title');
-const executeButton = () => screen.getByRole('button', { name: '[ EXECUTE PROTOCOL ]' });
 const signInPanel = () => screen.queryByText('AUTENTICAÇÃO NECESSÁRIA');
 
 type User = ReturnType<typeof renderIntake>['user'];
@@ -34,12 +38,8 @@ type User = ReturnType<typeof renderIntake>['user'];
 async function completeIntake(user: User) {
   await user.type(artistField(), 'beyon');
   await user.click(await screen.findByRole('option', { name: 'Beyoncé' }));
-  await user.type(trackField(), 'halo');
-  await user.click(await screen.findByRole('option', { name: /Halo/ }));
-  await user.click(await screen.findByRole('button', { name: '[ FETCH_EVIDENCE ]' }));
-  await user.click(await screen.findByText('First line'));
-  await user.click(screen.getByText('Second line'));
-  await user.click(screen.getByRole('button', { name: 'Confirm' }));
+  await pickTrack(user, 'halo', /Halo/);
+  await chooseLines(user, 'First line', 'Second line');
 }
 
 beforeEach(() => {

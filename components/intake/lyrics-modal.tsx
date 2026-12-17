@@ -33,7 +33,6 @@ interface LyricsModalProps {
 function LyricsSelector({ songId, songTitle, artistName, onConfirm }: LyricsModalProps) {
   const { setOpen } = useModal();
   const [selectedLines, setSelectedLines] = useState<Set<number>>(new Set());
-  const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
   const [selectAll, setSelectAll] = useState(false);
 
   const { data: lyricsData, isLoading } = useQuery<{
