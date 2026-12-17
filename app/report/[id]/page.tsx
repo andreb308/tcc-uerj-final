@@ -207,9 +207,9 @@ function ReportProtocolState({
       <ReportSkeleton report={report} behindCard />
       {/* Below the sticky site header (z-50), so the header stays visible and usable. */}
       <div aria-hidden="true" className="fixed inset-0 z-40 bg-ink/65 print:hidden" />
-      <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto px-4 pt-16 pb-4 sm:px-8 print:static print:p-8">
+      <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto px-4 pt-16 pb-4 sm:px-8 print:static print:p-8">
         <div
-          className="w-full max-w-xl border border-ink bg-background shadow-panel p-8 font-mono text-center flex flex-col items-center gap-4"
+          className="my-auto w-full max-w-xl border border-ink bg-background shadow-panel p-8 font-mono text-center flex flex-col items-center gap-4"
           role={state === 'error' || state === 'stalled' ? 'alert' : 'status'}
           aria-live="polite"
         >

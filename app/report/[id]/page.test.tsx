@@ -248,4 +248,15 @@ describe('Report page', () => {
     expect(within(failure).getByText('Protocol Failed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rerun Protocol' })).not.toBeInTheDocument();
   });
+
+  it('keeps a tall failure card scrollable into view instead of clipping its top', async () => {
+    edges.startReportGeneration.mockRejectedValue(new Error('network down'));
+
+    renderReportPage();
+
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveClass('my-auto');
+    expect(failure.parentElement).toHaveClass('items-start', 'overflow-y-auto');
+    expect(failure.parentElement).not.toHaveClass('items-center');
+  });
 });
