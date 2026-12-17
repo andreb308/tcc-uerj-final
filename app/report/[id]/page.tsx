@@ -7,7 +7,6 @@ import {
   ArrowRightIcon,
   ChatCircleDotsIcon,
   CircleNotchIcon,
-  FingerprintIcon,
   ScrollIcon,
   SidebarSimpleIcon,
   SparkleIcon,
@@ -31,6 +30,13 @@ import {
   LyricsInspectorSheet,
   parseLyrics,
 } from '@/components/report/lyrics-inspector-sheet';
+import {
+  ReportCover,
+  ReportHeader,
+  reportCoverFrameClassName,
+  reportMainClassName,
+  reportSheetClassName,
+} from '@/components/report/report-layout';
 import { ReportSkeleton } from '@/components/report/report-skeleton';
 import { cn } from '@/lib/utils';
 
@@ -146,8 +152,12 @@ export default function ReportPage() {
 /**
  * Shown while an Analysis Report has no contents to display: waiting for the Protocol, running
  * it, after it failed, or after a run was cut off without finishing. Only the Owner is offered a
- * rerun from `error` or `stalled`. The card sits like a modal over a dimmed skeleton of the
- * report; the site header stays above both and usable. Print keeps only the card.
+ * rerun from `error` or `stalled`.
+ *
+ * Waiting or running, the page is the report's skeleton with its real cover, Track title and
+ * artist, and the state is only announced to assistive tech. Failed or interrupted, a card sits
+ * like a modal over the dimmed skeleton; the site header stays above both and usable, and print
+ * keeps only the card.
  */
 function ReportProtocolState({
   report,
@@ -181,11 +191,20 @@ function ReportProtocolState({
     },
   }[state];
 
+  if (state === 'pending' || state === 'generating') {
+    return (
+      <ReportSkeleton report={report}>
+        <div role="status" aria-live="polite" className="sr-only">
+          <h2>{copy.title}</h2>
+          <p>{copy.body}</p>
+        </div>
+      </ReportSkeleton>
+    );
+  }
+
   return (
-    <main className="grow flex flex-col">
-      <div aria-hidden="true" inert className="grow flex flex-col print:hidden">
-        <ReportSkeleton />
-      </div>
+    <>
+      <ReportSkeleton report={report} behindCard />
       {/* Below the sticky site header (z-50), so the header stays visible and usable. */}
       <div aria-hidden="true" className="fixed inset-0 z-40 bg-ink/65 print:hidden" />
       <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto px-4 pt-16 pb-4 sm:px-8 print:static print:p-8">
@@ -241,7 +260,7 @@ function ReportProtocolState({
           </div>
         </div>
       </div>
-    </main>
+    </>
   );
 }
 
@@ -297,7 +316,7 @@ function CompleteReport({
   };
 
   return (
-    <main className="grow flex flex-col w-full max-w-[1400px] mx-auto p-0 sm:p-4 md:p-8 lg:p-12 print:p-0 print:max-w-none">
+    <main className={reportMainClassName}>
       {/* ── Left-Sided Corpus Inspector Sheet (ADR 0006) ── */}
       <LyricsInspectorSheet
         report={report}
@@ -310,118 +329,96 @@ function CompleteReport({
         className="hidden" // Controlled by header button and Section 03 table rows
       />
 
-      <div className="flex flex-col border border-ink bg-background shadow-panel print:shadow-none print:border-2">
-        {/* ── Header ── */}
-        <div className="border-b border-ink p-4 sm:p-8 md:p-12 relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-            <FingerprintIcon className="h-20 w-20 sm:h-24 sm:w-24 md:h-32 md:w-32" aria-hidden="true" />
-          </div>
-          <div className="flex flex-col gap-4 sm:gap-6 relative z-10">
-            <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-ink/30 pb-4">
-              <span className="font-mono text-xs sm:text-sm uppercase tracking-widest text-muted-foreground">
-                Analysis_Report // {report.id}
-              </span>
-              <div className="flex items-center gap-2">
-                <div className="size-2 bg-alert rounded-full animate-pulse"></div>
-                <span className="font-mono text-xs font-bold uppercase text-alert">
-                  Confidential
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-col md:flex-row items-center gap-4 sm:gap-6 mb-4">
-              <Modal>
-                <ModalTrigger className="p-1 border border-ink rounded-none bg-white text-left block overflow-visible cursor-pointer transition-all duration-150 hover:shadow-[4px_4px_0px_0px_black] shrink-0">
+      <div className={reportSheetClassName}>
+        <ReportHeader
+          reportId={report.id}
+          trackTitle={report.trackTitle}
+          artist={report.artist}
+          cover={
+            <Modal>
+              <ModalTrigger
+                className={cn(
+                  reportCoverFrameClassName,
+                  'cursor-pointer transition-all duration-150 hover:shadow-[4px_4px_0px_0px_black]'
+                )}
+              >
+                <ReportCover
+                  albumCover={report.albumCover}
+                  fallbackSrc="https://placehold.co/600x600?text=Album+Cover"
+                />
+              </ModalTrigger>
+              <ModalBody className="bg-white border-2 border-ink p-2 rounded-none shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] flex flex-col justify-center items-center">
+                <ModalContent className="p-2 flex items-center justify-center w-full h-full grow overflow-hidden">
                   <img
-                    alt="Album Cover"
-                    className="size-28 sm:size-36 md:size-48 object-cover pointer-events-none"
+                    alt="Album Cover Fullscreen"
+                    className="max-w-full max-h-full object-contain border border-ink"
                     src={
-                      report.albumCover?.medium ||
+                      report.albumCover?.xl ||
                       report.albumCover?.big ||
-                      report.albumCover?.small ||
-                      'https://placehold.co/600x600?text=Album+Cover'
+                      report.albumCover?.medium ||
+                      'https://placehold.co/1024x1024?text=Album+Cover'
                     }
                   />
-                </ModalTrigger>
-                <ModalBody className="bg-white border-2 border-ink p-2 rounded-none shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] flex flex-col justify-center items-center">
-                  <ModalContent className="p-2 flex items-center justify-center w-full h-full grow overflow-hidden">
-                    <img
-                      alt="Album Cover Fullscreen"
-                      className="max-w-full max-h-full object-contain border border-ink"
-                      src={
-                        report.albumCover?.xl ||
-                        report.albumCover?.big ||
-                        report.albumCover?.medium ||
-                        'https://placehold.co/1024x1024?text=Album+Cover'
-                      }
-                    />
-                  </ModalContent>
-                </ModalBody>
-              </Modal>
-              <div className="flex-grow text-center md:text-left">
-                <h1 className="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase leading-[0.9] tracking-tighter">
-                  {report.trackTitle} {'//'} <br className="hidden md:inline" />
-                  {report.artist}
-                </h1>
+                </ModalContent>
+              </ModalBody>
+            </Modal>
+          }
+          metadata={
+            <>
+              <div className="max-w-xs sm:max-w-sm md:max-w-md truncate" title={reportData.metadata.album}>
+                <span className="text-muted-foreground">ALBUM:</span>{' '}
+                <span className="font-semibold">{reportData.metadata.album}</span>
               </div>
-            </div>
-            {/* Metadata & Actions Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-4 border-t border-ink/20">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs md:text-sm text-ink">
-                <div className="max-w-xs sm:max-w-sm md:max-w-md truncate" title={reportData.metadata.album}>
-                  <span className="text-muted-foreground">ALBUM:</span>{' '}
-                  <span className="font-semibold">{reportData.metadata.album}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">GENRE:</span>{' '}
-                  <span className="font-semibold">{reportData.metadata.genre}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">YEAR:</span>{' '}
-                  <span className="font-semibold">{reportData.metadata.year}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">KEY:</span>{' '}
-                  <span className="font-semibold">{reportData.metadata.musicalKey}</span>
-                </div>
+              <div>
+                <span className="text-muted-foreground">GENRE:</span>{' '}
+                <span className="font-semibold">{reportData.metadata.genre}</span>
               </div>
+              <div>
+                <span className="text-muted-foreground">YEAR:</span>{' '}
+                <span className="font-semibold">{reportData.metadata.year}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">KEY:</span>{' '}
+                <span className="font-semibold">{reportData.metadata.musicalKey}</span>
+              </div>
+            </>
+          }
+          actions={
+            <>
+              {/* Left-Sided Drawer Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsDrawerOpen(true)}
+                className="print:hidden group inline-flex h-10 sm:h-11 items-center gap-2 border-2 border-ink bg-paper px-3 sm:px-4 font-mono text-xs font-bold uppercase tracking-wider transition-all duration-150 hover:bg-ink hover:text-paper hover:shadow-[4px_4px_0px_0px_black] active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <SidebarSimpleIcon className="size-4 text-alert group-hover:text-paper" weight="bold" />
+                <span>Inspect Lyrics</span>
+                <span className="bg-alert/15 text-alert group-hover:bg-paper group-hover:text-ink px-1.5 py-0.5 text-[10px] font-bold">
+                  {lyricLines.length}L
+                </span>
+              </button>
 
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-                {/* Left-Sided Drawer Trigger */}
-                <button
-                  type="button"
-                  onClick={() => setIsDrawerOpen(true)}
-                  className="print:hidden group inline-flex h-10 sm:h-11 items-center gap-2 border-2 border-ink bg-paper px-3 sm:px-4 font-mono text-xs font-bold uppercase tracking-wider transition-all duration-150 hover:bg-ink hover:text-paper hover:shadow-[4px_4px_0px_0px_black] active:translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0"
+              {canChat && (
+                <Link
+                  href={`/chat/${report.id}`}
+                  className="print:hidden group inline-flex h-10 sm:h-11 shrink-0 items-center justify-center gap-2.5 border-2 border-foreground bg-primary px-4 sm:px-5 font-display text-xs font-bold uppercase tracking-[1.5px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black] whitespace-nowrap"
                 >
-                  <SidebarSimpleIcon className="size-4 text-alert group-hover:text-paper" weight="bold" />
-                  <span>Inspect Lyrics</span>
-                  <span className="bg-alert/15 text-alert group-hover:bg-paper group-hover:text-ink px-1.5 py-0.5 text-[10px] font-bold">
-                    {lyricLines.length}L
-                  </span>
-                </button>
-
-                {canChat && (
-                  <Link
-                    href={`/chat/${report.id}`}
-                    className="print:hidden group inline-flex h-10 sm:h-11 shrink-0 items-center justify-center gap-2.5 border-2 border-foreground bg-primary px-4 sm:px-5 font-display text-xs font-bold uppercase tracking-[1.5px] text-primary-foreground transition-all duration-150 hover:bg-background hover:text-foreground hover:shadow-[4px_4px_0px_0px_black] whitespace-nowrap"
-                  >
-                    <ChatCircleDotsIcon
-                      className="size-4 transition-transform duration-150 group-hover:scale-110"
-                      weight="bold"
-                      aria-hidden="true"
-                    />
-                    <span>{report.chatHistory ? 'Continue' : 'Start'} Conversation</span>
-                    <ArrowRightIcon
-                      className="size-4 transition-transform duration-150 group-hover:translate-x-1"
-                      weight="bold"
-                      aria-hidden="true"
-                    />
-                  </Link>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
+                  <ChatCircleDotsIcon
+                    className="size-4 transition-transform duration-150 group-hover:scale-110"
+                    weight="bold"
+                    aria-hidden="true"
+                  />
+                  <span>{report.chatHistory ? 'Continue' : 'Start'} Conversation</span>
+                  <ArrowRightIcon
+                    className="size-4 transition-transform duration-150 group-hover:translate-x-1"
+                    weight="bold"
+                    aria-hidden="true"
+                  />
+                </Link>
+              )}
+            </>
+          }
+        />
         {/* ── Content Grid ── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-ink print:grid-cols-12 print:divide-y-0 print:divide-x">
           {/* Section 01 — Thesis */}

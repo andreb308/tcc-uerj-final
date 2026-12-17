@@ -60,7 +60,7 @@ function pendingReport(): ReportRecord {
     trackTitle: 'Leaving Home',
     targetLanguage: 'ENGLISH' as ReportRecord['targetLanguage'],
     artifactData: 'hit the road\nnever look back',
-    albumCover: null,
+    albumCover: { medium: 'https://covers.test/leaving-home.jpg' },
     reportData: null,
     chatHistory: null,
     createdAt: new Date('2026-12-17T10:00:00Z'),
@@ -128,10 +128,7 @@ describe('Report page', () => {
 
     renderReportPage();
 
-    expect(
-      await screen.findByRole('heading', { name: '01 // Thesis Statement' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('A song about leaving home.')).toBeInTheDocument();
+    expect(await screen.findByText('A song about leaving home.')).toBeInTheDocument();
     expect(screen.queryByText('Protocol Running')).not.toBeInTheDocument();
   });
 
@@ -196,15 +193,59 @@ describe('Report page', () => {
     expect(edges.startReportGeneration).not.toHaveBeenCalled();
   });
 
-  it('shows the Protocol running while a run is in progress, with the skeleton hidden from assistive tech', async () => {
+  it('shows the report taking shape while the Protocol runs, with no card over it', async () => {
     edges.startReportGeneration.mockReturnValue(new Promise(() => {}));
 
     renderReportPage();
 
     const running = await screen.findByRole('status');
     expect(within(running).getByText('Protocol Running')).toBeInTheDocument();
-    // The report's skeleton is drawn behind the card, but assistive tech only meets the card.
-    expect(screen.getByText('01 // Thesis Statement')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '01 // Thesis Statement' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Leaving Home // The Testers' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Album Cover' })).toHaveAttribute(
+      'src',
+      'https://covers.test/leaving-home.jpg'
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Return to Homepage' })).not.toBeInTheDocument();
+  });
+
+  it('shows a waiting report to someone who is not the Owner with no card over it', async () => {
+    edges.signedInUserId = 'user-visitor';
+
+    renderReportPage();
+
+    const waiting = await screen.findByRole('status');
+    expect(within(waiting).getByText('Awaiting Protocol')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Leaving Home // The Testers' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Return to Homepage' })).not.toBeInTheDocument();
+  });
+
+  it('offers the Owner a rerun of an interrupted run in a card over the report', async () => {
+    storedReport = { ...pendingReport(), status: 'generating', generationStartedAt: null };
+
+    renderReportPage();
+
+    const interrupted = await screen.findByRole('alert');
+    expect(within(interrupted).getByText('Protocol Interrupted')).toBeInTheDocument();
+    expect(within(interrupted).getByRole('button', { name: 'Rerun Protocol' })).toBeInTheDocument();
+    // The report behind the card is hidden from assistive tech: only the card's title is met.
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(edges.startReportGeneration).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed report to someone who is not the Owner without a rerun', async () => {
+    edges.signedInUserId = 'user-visitor';
+    storedReport = { ...pendingReport(), status: 'error' };
+
+    renderReportPage();
+
+    const failure = await screen.findByRole('alert');
+    expect(within(failure).getByText('Protocol Failed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rerun Protocol' })).not.toBeInTheDocument();
   });
 });
