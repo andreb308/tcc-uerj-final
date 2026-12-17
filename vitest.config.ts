@@ -1,24 +1,43 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
-// Integration tests run against a throwaway `prisma dev` server (see test/global-setup.ts).
-// PGlite serves one connection at a time, so test files run serially in a single worker.
+const alias = { '@': fileURLToPath(new URL('./', import.meta.url)) };
+const exclude = ['node_modules/**', '.next/**', 'generated/**'];
+
 export default defineConfig({
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./', import.meta.url)),
-    },
-  },
   test: {
-    environment: 'node',
-    include: ['**/*.test.ts'],
-    exclude: ['node_modules/**', '.next/**', 'generated/**'],
-    globalSetup: ['test/global-setup.ts'],
-    // Order matters: setup-env must point DATABASE_URL at the test server before anything
-    // imports lib/prisma.
-    setupFiles: ['test/setup-env.ts', 'test/setup.ts'],
-    fileParallelism: false,
-    maxWorkers: 1,
-    hookTimeout: 60_000,
+    projects: [
+      {
+        // Integration tests run against a throwaway `prisma dev` server (see test/global-setup.ts).
+        // PGlite serves one connection at a time, so test files run serially in a single worker.
+        resolve: { alias },
+        test: {
+          name: 'database',
+          environment: 'node',
+          include: ['**/*.test.ts'],
+          exclude,
+          globalSetup: ['test/global-setup.ts'],
+          // Order matters: setup-env must point DATABASE_URL at the test server before anything
+          // imports lib/prisma.
+          setupFiles: ['test/setup-env.ts', 'test/setup.ts'],
+          fileParallelism: false,
+          maxWorkers: 1,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        // Rendered Intake tests (see test/intake/render-intake.tsx). They never start the test
+        // database, so `yarn test:intake` runs them on their own in seconds.
+        resolve: { alias },
+        test: {
+          name: 'intake',
+          environment: 'jsdom',
+          include: ['**/*.test.tsx'],
+          exclude,
+          setupFiles: ['test/intake/setup.ts'],
+          testTimeout: 15_000,
+        },
+      },
+    ],
   },
 });
