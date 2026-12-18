@@ -616,6 +616,40 @@ describe('GET /api/songs/lyrics', () => {
       expect(paxsenixUrls()).toHaveLength(1);
     });
 
+    it('searches iTunes once per Track, so reopening the lyrics spends no iTunes request', async () => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(5, 'Jão', 'Idiota', 200)]);
+
+      await firstLine('?artist=J%C3%A3o&title=Idiota&duration=200');
+      await firstLine('?artist=J%C3%A3o&title=Idiota&duration=200');
+
+      expect(itunesUrls()).toHaveLength(1);
+    });
+
+    it('remembers that iTunes has no match, without searching again', async () => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(6, 'Someone Else', 'Unmatched Song', 200)]);
+
+      await firstLine('?artist=J%C3%A3o&title=Unmatched%20Song&duration=200');
+      await firstLine('?artist=J%C3%A3o&title=Unmatched%20Song&duration=200');
+
+      expect(itunesUrls()).toHaveLength(1);
+      expect(paxsenixUrls()).toEqual([]);
+    });
+
+    it('searches iTunes again after it was down, instead of remembering the outage', async () => {
+      signInAs(OWNER);
+      stubUpstreams('down');
+      await firstLine('?artist=Anitta&title=Downtime&duration=150');
+      const searchesWhileDown = itunesUrls().length;
+
+      stubUpstreams([appleSong(7, 'Anitta', 'Downtime', 150)]);
+      await firstLine('?artist=Anitta&title=Downtime&duration=150&providers=apple,lrclib');
+
+      expect(itunesUrls().length).toBe(searchesWhileDown + 1);
+      expect(paxsenixUrls()).toHaveLength(1);
+    });
+
     it('answers from the other sources when iTunes is down, without asking Paxsenix', async () => {
       signInAs(OWNER);
       stubUpstreams('down');

@@ -53,6 +53,26 @@ function firstCreditedArtist(artistName: string): string {
   return primaryArtist(artistName.split(/\s+x\s+/i)[0]);
 }
 
+/**
+ * Answers iTunes already gave, by artist, title and length: the Apple Track id, or null for "no
+ * match". Reopening a Track's lyrics then spends no iTunes request (about 20 a minute per IP are
+ * allowed). Outages are not remembered, so the next request asks again. Per server instance, like
+ * the lyrics cache.
+ */
+const resolved = new Map<string, number | null>();
+const RESOLVED_MAX = 500;
+
+function remember(key: string, appleTrackId: number | null): void {
+  resolved.delete(key);
+  resolved.set(key, appleTrackId);
+  if (resolved.size > RESOLVED_MAX) resolved.delete(resolved.keys().next().value!);
+}
+
+/** Forgets every remembered answer. For tests, so one test's iTunes answer never leaks into another. */
+export function resetResolvedAppleTrackIds(): void {
+  resolved.clear();
+}
+
 export interface ResolveAppleTrackIdOptions {
   /** The Track's length in seconds; when unset, length is not compared. */
   durationSeconds?: number;
@@ -79,6 +99,12 @@ export async function resolveAppleTrackId(
   artistName: string,
   { durationSeconds, signal }: ResolveAppleTrackIdOptions = {}
 ): Promise<number | undefined> {
+  const memoKey = [normalizeName(artistName), normalizeName(title), durationSeconds ?? ''].join(
+    '\n'
+  );
+  const known = resolved.get(memoKey);
+  if (known !== undefined) return known ?? undefined;
+
   const artist = primaryArtist(artistName) || artistName;
   const term = `${artist} ${title.replace(FEATURE_PART, '')}`.replace(/\s+/g, ' ').trim();
   let records: ItunesRecord[];
@@ -105,5 +131,6 @@ export async function resolveAppleTrackId(
     if (record.trackTimeMillis === undefined) return false;
     return Math.abs(record.trackTimeMillis / 1000 - durationSeconds) <= DURATION_TOLERANCE_SECONDS;
   });
+  remember(memoKey, match?.trackId ?? null);
   return match?.trackId;
 }
