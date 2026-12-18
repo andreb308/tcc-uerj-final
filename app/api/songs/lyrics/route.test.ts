@@ -131,4 +131,298 @@ describe('GET /api/songs/lyrics', () => {
       expect(res.status).toBe(500);
     });
   });
+
+  describe('by Apple Track id (Paxsenix first)', () => {
+    const PAXSENIX = 'https://lyrics.paxsenix.org/apple-music/lyrics';
+    const APPLE_PLAIN =
+      '[Intro]\nAn invented opening line\n\n[Verse]\nAn invented verse line\n\n[Chorus]\nAn invented chorus line';
+
+    it('answers from Paxsenix with its section headers, without asking any other source', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) =>
+        String(input).startsWith(PAXSENIX)
+          ? Response.json({ plain: APPLE_PLAIN, lrc: '[00:01.00]ignored' })
+          : new Response(LYRICS_PAGE)
+      );
+
+      const res = await getLyrics('?artist=Adele&title=Easy&appleTrackId=1739080348');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).lyrics).toEqual([
+        { number: '01', text: '', annotation: '[Intro]' },
+        { number: '02', text: 'An invented opening line' },
+        { number: '03', text: '', annotation: '[Verse]' },
+        { number: '04', text: 'An invented verse line' },
+        { number: '05', text: '', annotation: '[Chorus]' },
+        { number: '06', text: 'An invented chorus line' },
+      ]);
+      expect(fetchStub.mock.calls.map(([url]) => String(url))).toEqual([
+        `${PAXSENIX}?id=1739080348`,
+      ]);
+    });
+
+    const LRCLIB_GET = 'https://lrclib.net/api/get?';
+    const LRCLIB_SEARCH = 'https://lrclib.net/api/search?';
+    const FALLBACK_LYRICS = Response.json({
+      plainLyrics: 'An invented fallback line\nAnother invented fallback line',
+    });
+    const paxsenixCalls = () =>
+      fetchStub.mock.calls.filter(([url]) => String(url).startsWith(PAXSENIX)).length;
+    const lrclibCalls = () =>
+      fetchStub.mock.calls.filter(([url]) => String(url).startsWith(LRCLIB_GET)).length;
+
+    /** Paxsenix answers with `paxsenix`; LRCLIB has lyrics unless `fallbackFinds` is false. */
+    function stubUpstreams(paxsenix: () => Response, { fallbackFinds = true } = {}) {
+      fetchStub.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith(PAXSENIX)) return paxsenix();
+        if (url.startsWith(LRCLIB_GET))
+          return fallbackFinds ? FALLBACK_LYRICS.clone() : new Response('{}', { status: 404 });
+        if (url.startsWith(LRCLIB_SEARCH)) return Response.json([]);
+        return new Response('Not Found', { status: 404 });
+      });
+    }
+    const appleLyrics = () => Response.json({ plain: APPLE_PLAIN });
+    const notOnApple = () => Response.json({ message: 'Not found' }, { status: 404 });
+    const instrumental = () => Response.json({ plain: '   ', lrc: '' });
+    const paxsenixDown = () => new Response('Unavailable', { status: 503 });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    });
+
+    it('asks the Apple lyrics proxy set in APPLE_LYRICS_BASE_URL', async () => {
+      signInAs(OWNER);
+      vi.stubEnv('APPLE_LYRICS_BASE_URL', 'https://proxy.test/');
+      stubUpstreams(appleLyrics);
+
+      const res = await getLyrics('?artist=Adele&title=Proxied&appleTrackId=42');
+
+      expect(res.status).toBe(200);
+      expect(String(fetchStub.mock.calls[0][0])).toBe(
+        'https://proxy.test/apple-music/lyrics?id=42'
+      );
+    });
+
+    it('caches lyrics per Apple Track id', async () => {
+      signInAs(OWNER);
+      stubUpstreams(appleLyrics);
+
+      expect((await getLyrics('?artist=Adele&title=Twice&appleTrackId=501')).status).toBe(200);
+      expect((await getLyrics('?artist=Adele&title=Twice&appleTrackId=501')).status).toBe(200);
+      expect(paxsenixCalls()).toBe(1);
+
+      expect((await getLyrics('?artist=Adele&title=Twice&appleTrackId=502')).status).toBe(200);
+      expect(String(fetchStub.mock.calls.at(-1)?.[0])).toBe(`${PAXSENIX}?id=502`);
+    });
+
+    it.each([
+      ['has no such Track (404)', notOnApple, 61],
+      ['has no plain lyrics', instrumental, 62],
+    ])(
+      'falls back to LRCLIB and the other sources at once when Paxsenix %s, without counting a strike',
+      async (_, answer, idPrefix) => {
+        signInAs(OWNER);
+        stubUpstreams(answer);
+
+        for (const n of [1, 2, 3, 4]) {
+          const res = await getLyrics(
+            `?artist=Adele&title=Missing ${idPrefix}${n}&appleTrackId=${idPrefix}${n}`
+          );
+          expect(res.status).toBe(200);
+          expect((await res.json()).lyrics[0].text).toBe('An invented fallback line');
+        }
+
+        // One Paxsenix call per request (no retry), and the circuit never opened.
+        expect(paxsenixCalls()).toBe(4);
+        expect(lrclibCalls()).toBe(4);
+      }
+    );
+
+    it('retries Paxsenix once when it is down, then falls back silently', async () => {
+      signInAs(OWNER);
+      stubUpstreams(paxsenixDown);
+
+      const res = await getLyrics('?artist=Adele&title=Outage&appleTrackId=701');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).lyrics[0].text).toBe('An invented fallback line');
+      expect(paxsenixCalls()).toBe(2);
+    });
+
+    it('skips Paxsenix for 5 minutes after it fails 3 requests in a row, then tries it again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      signInAs(OWNER);
+      stubUpstreams(paxsenixDown);
+      for (const n of [1, 2, 3]) {
+        expect((await getLyrics(`?artist=Adele&title=Down ${n}&appleTrackId=80${n}`)).status).toBe(
+          200
+        );
+      }
+      expect(paxsenixCalls()).toBe(6);
+
+      const skipped = await getLyrics('?artist=Adele&title=Down 4&appleTrackId=804');
+      expect(skipped.status).toBe(200);
+      expect(paxsenixCalls()).toBe(6);
+
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      stubUpstreams(appleLyrics);
+      const probed = await getLyrics('?artist=Adele&title=Back&appleTrackId=805');
+      expect(probed.status).toBe(200);
+      expect((await probed.json()).lyrics[0].annotation).toBe('[Intro]');
+      expect(paxsenixCalls()).toBe(7);
+    });
+
+    it('never asks Paxsenix without an Apple Track id', async () => {
+      signInAs(OWNER);
+      stubUpstreams(appleLyrics);
+
+      const res = await getLyrics('?artist=Adele&title=No Id');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).lyrics[0].text).toBe('An invented fallback line');
+      expect(paxsenixCalls()).toBe(0);
+    });
+
+    describe('when no source returns lyrics', () => {
+      it.each([
+        ['Paxsenix has no such Track', '&appleTrackId=901', notOnApple],
+        ['Paxsenix has no plain lyrics', '&appleTrackId=902', instrumental],
+        ['there is no Apple Track id', '', appleLyrics],
+      ])('answers 404 when %s and the other sources found none', async (_, idParam, answer) => {
+        signInAs(OWNER);
+        stubUpstreams(answer, { fallbackFinds: false });
+
+        const res = await getLyrics(
+          `?artist=Nobody&title=Nothing&providers=apple,lrclib${idParam}`
+        );
+
+        expect(res.status).toBe(404);
+      });
+
+      it('answers 500, so the user can retry, when Paxsenix was down and the others found none', async () => {
+        signInAs(OWNER);
+        stubUpstreams(paxsenixDown, { fallbackFinds: false });
+
+        const res = await getLyrics(
+          '?artist=Nobody&title=Nothing&providers=apple,lrclib&appleTrackId=903'
+        );
+
+        expect(res.status).toBe(500);
+      });
+
+      it('answers 500 while the Paxsenix circuit is open and the others found none', async () => {
+        signInAs(OWNER);
+        stubUpstreams(paxsenixDown);
+        for (const n of [1, 2, 3]) {
+          await getLyrics(`?artist=Adele&title=Open ${n}&appleTrackId=91${n}`);
+        }
+        stubUpstreams(appleLyrics, { fallbackFinds: false });
+
+        const res = await getLyrics(
+          '?artist=Nobody&title=Nothing&providers=apple,lrclib&appleTrackId=914'
+        );
+
+        expect(res.status).toBe(500);
+        expect(paxsenixCalls()).toBe(6);
+      });
+    });
+  });
+
+  describe('from LRCLIB', () => {
+    const LRCLIB_PLAIN = 'An invented LRCLIB line\nAnother invented LRCLIB line';
+    const lrclibTrack = (artistName: string, trackName: string, plainLyrics: string | null) => ({
+      id: 1,
+      trackName,
+      artistName,
+      albumName: 'Invented Album',
+      duration: 200,
+      instrumental: plainLyrics === null,
+      plainLyrics,
+      syncedLyrics: null,
+    });
+
+    it('answers with the plain lyrics LRCLIB has for the artist and title', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) =>
+        String(input).startsWith('https://lrclib.net/api/get?')
+          ? Response.json(lrclibTrack('Adele', 'Skyfall', LRCLIB_PLAIN))
+          : new Response('Not Found', { status: 404 })
+      );
+
+      const res = await getLyrics('?artist=Adele&title=Skyfall&providers=lrclib');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).lyrics).toEqual([
+        { number: '01', text: 'An invented LRCLIB line' },
+        { number: '02', text: 'Another invented LRCLIB line' },
+      ]);
+      const [url, init] = fetchStub.mock.calls[0];
+      const params = new URL(String(url)).searchParams;
+      expect(params.get('artist_name')).toBe('Adele');
+      expect(params.get('track_name')).toBe('Skyfall');
+      expect(new Headers(init?.headers).get('User-Agent')).toMatch(/semant/i);
+    });
+
+    const TRACK_NOT_FOUND = () =>
+      Response.json(
+        { code: 404, name: 'TrackNotFound', message: 'Failed to find specified track' },
+        { status: 404 }
+      );
+
+    it('searches LRCLIB when it has no exact match, and keeps only a result by that artist and title', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith('https://lrclib.net/api/get?')) return TRACK_NOT_FOUND();
+        if (url.startsWith('https://lrclib.net/api/search?'))
+          return Response.json([
+            lrclibTrack(
+              'Someone Else',
+              'Rolling in the Deep',
+              'An invented cover line\nMore cover'
+            ),
+            lrclibTrack('Adele', 'Set Fire to the Rain', 'An invented wrong song\nMore wrong'),
+            lrclibTrack('ADELE', 'Rolling In The Deep (Live)', LRCLIB_PLAIN),
+          ]);
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const res = await getLyrics('?artist=Adele&title=Rolling in the Deep&providers=lrclib');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).lyrics.map((l: { text: string }) => l.text)).toEqual([
+        'An invented LRCLIB line',
+        'Another invented LRCLIB line',
+      ]);
+    });
+
+    it('answers 404 when LRCLIB has neither an exact match nor a matching search result', async () => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith('https://lrclib.net/api/get?')) return TRACK_NOT_FOUND();
+        if (url.startsWith('https://lrclib.net/api/search?'))
+          return Response.json([lrclibTrack('Someone Else', 'Other Song', 'Invented\nlines here')]);
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const res = await getLyrics('?artist=Adele&title=Nowhere&providers=lrclib');
+
+      expect(res.status).toBe(404);
+    });
+
+    it.each([
+      ['throttled', () => new Response('Too many requests', { status: 429 })],
+      ['down', () => new Response('Unavailable', { status: 503 })],
+    ])('answers 500, so the user can retry, when LRCLIB is %s', async (_, failure) => {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async () => failure());
+
+      const res = await getLyrics('?artist=Adele&title=Busy&providers=lrclib');
+
+      expect(res.status).toBe(500);
+    });
+  });
 });

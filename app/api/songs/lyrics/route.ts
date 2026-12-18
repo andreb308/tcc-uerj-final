@@ -7,7 +7,9 @@ import { fromParolesNet } from './sources/parolesnet';
 import { fromLyricsMania } from './sources/lyricsmania';
 import { fromLetras } from './sources/letras';
 import { fromLyricsCom } from './sources/lyricscom';
-import { saysLyricsDoNotExist } from './helpers';
+import { fromApple } from './sources/apple';
+import { fromLrclib } from './sources/lrclib';
+import { LyricsNotFoundError, saysLyricsDoNotExist } from './helpers';
 
 // ── LRU Cache ────────────────────────────────────────────────
 
@@ -47,17 +49,81 @@ function cacheSet(key: string, val: string): void {
 
 // ── Valid Providers List ─────────────────────────────────────
 
-const VALID_PROVIDERS = [
+/** Providers raced in parallel; Apple (Paxsenix) runs on its own before them. */
+const RACE_PROVIDERS = [
   'genius',
   'ovh',
   'azlyrics',
   'parolesnet',
   'lyricsmania',
   'letras',
+  'lrclib',
   // 'lyricscom',
 ];
 
+const VALID_PROVIDERS = ['apple', ...RACE_PROVIDERS];
+
 // ── Coordination Logic ───────────────────────────────────────
+
+/**
+ * Find lyrics for a song. With an Apple Track id (and 'apple' allowed), Paxsenix is asked first;
+ * when it has no lyrics, is down or its circuit is open, the parallel race of the other sources
+ * runs as the fallback.
+ *
+ * A failed fallback only means "not found" when Paxsenix said so too (or was not asked): after a
+ * Paxsenix outage the Track may still have lyrics there, so the failure must stay retryable.
+ *
+ * @param {string} title - The song title.
+ * @param {string} artistName - The artist name.
+ * @param {string[]} [allowedProviders] - Optional list of allowed provider identifiers.
+ * @param {number} [appleTrackId] - The Track's Apple id, when Track search came from iTunes.
+ * @returns {Promise<string>} A promise resolving to the song lyrics.
+ */
+export async function findLyrics(
+  title: string,
+  artistName: string,
+  allowedProviders?: string[],
+  appleTrackId?: number
+): Promise<string> {
+  const isEnabled = (provider: string) => !allowedProviders || allowedProviders.includes(provider);
+  if (appleTrackId === undefined || !isEnabled('apple')) {
+    return raceLyrics(title, artistName, allowedProviders);
+  }
+
+  const key =
+    `apple:${appleTrackId}\n` +
+    artistName.toLowerCase() +
+    '\n' +
+    title.toLowerCase() +
+    (allowedProviders ? `\nproviders:${allowedProviders.join(',')}` : '');
+  const cached = cacheGet(key);
+  if (cached) return cached;
+
+  let appleFailure: unknown;
+  try {
+    const lyrics = await fromApple(appleTrackId);
+    console.log(`[SUCCESS] Selected lyrics from source: Apple Music for Track ${appleTrackId}`);
+    cacheSet(key, lyrics);
+    return lyrics;
+  } catch (error) {
+    appleFailure = error;
+    if (!(error instanceof LyricsNotFoundError)) {
+      console.warn('[/lyrics] Apple Music failed:', error instanceof Error ? error.message : error);
+    }
+  }
+
+  if (!RACE_PROVIDERS.some(isEnabled)) throw appleFailure;
+  try {
+    const lyrics = await raceLyrics(title, artistName, allowedProviders);
+    cacheSet(key, lyrics);
+    return lyrics;
+  } catch (raceFailure) {
+    if (appleFailure instanceof LyricsNotFoundError) throw raceFailure;
+    throw new Error('Apple Music was unavailable and no other source found the lyrics', {
+      cause: raceFailure,
+    });
+  }
+}
 
 /**
  * Find lyrics for a song by querying multiple sources in parallel.
@@ -68,7 +134,7 @@ const VALID_PROVIDERS = [
  * @param {string[]} [allowedProviders] - Optional list of allowed provider identifiers.
  * @returns {Promise<string>} A promise resolving to the song lyrics.
  */
-export function findLyrics(
+function raceLyrics(
   title: string,
   artistName: string,
   allowedProviders?: string[]
@@ -176,6 +242,12 @@ export function findLyrics(
     );
   }
 
+  if (isEnabled('lrclib')) {
+    promises.push(
+      fromLrclib(title, artistName, signal).then((l) => ({ source: 'LRCLIB', lyrics: l }))
+    );
+  }
+
   // if (isEnabled('lyricscom')) {
   //   promises.push(
   //     fromLyricsCom(title, artistName, signal).then((l) => ({ source: 'Lyrics.com', lyrics: l }))
@@ -194,7 +266,7 @@ export function findLyrics(
       .replace(/\[.*\]/g, '')
       .trim();
     promises.push(
-      findLyrics(cleanTitle, artistName, allowedProviders).then((l) => ({
+      raceLyrics(cleanTitle, artistName, allowedProviders).then((l) => ({
         source: 'Fallback (Clean Title)',
         lyrics: l,
       }))
@@ -205,7 +277,7 @@ export function findLyrics(
   const primaryArtist = artistName.split(/\s*(?:feat\.?|ft\.?|featuring|&|\/|,|;)\s*/i)[0].trim();
   if (primaryArtist && primaryArtist.length > 1 && primaryArtist !== artistName) {
     promises.push(
-      findLyrics(title, primaryArtist, allowedProviders).then((l) => ({
+      raceLyrics(title, primaryArtist, allowedProviders).then((l) => ({
         source: 'Fallback (Primary Artist)',
         lyrics: l,
       }))
@@ -273,8 +345,15 @@ export async function GET(request: NextRequest) {
     allowedProviders = allowedProviders.filter((p) => VALID_PROVIDERS.includes(p));
   }
 
+  // Only a positive integer is an Apple Track id; anything else is ignored.
+  const appleTrackIdParam = request.nextUrl.searchParams.get('appleTrackId');
+  const appleTrackId =
+    appleTrackIdParam && /^[1-9]\d*$/.test(appleTrackIdParam.trim())
+      ? Number(appleTrackIdParam.trim())
+      : undefined;
+
   try {
-    const rawLyrics: string = await findLyrics(title, artist, allowedProviders);
+    const rawLyrics: string = await findLyrics(title, artist, allowedProviders, appleTrackId);
 
     // Parse raw lyrics into structured lines
     const lines = rawLyrics.split('\n').filter((line: string) => line.trim() !== '');
