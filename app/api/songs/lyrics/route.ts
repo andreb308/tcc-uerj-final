@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { parseAppleId } from '@/lib/apple-ids';
 import { fromGenius } from './sources/genius';
 import { fromOvh } from './sources/ovh';
 import { fromAZLyrics } from './sources/azlyrics';
@@ -65,25 +66,30 @@ const VALID_PROVIDERS = ['apple', ...RACE_PROVIDERS];
 
 // ── Coordination Logic ───────────────────────────────────────
 
+export interface FindLyricsOptions {
+  /** Provider identifiers to query; all providers when unset. */
+  allowedProviders?: string[];
+  /** The Track's Apple id, when Track search came from iTunes. */
+  appleTrackId?: number;
+}
+
 /**
- * Find lyrics for a song. With an Apple Track id (and 'apple' allowed), Paxsenix is asked first;
+ * Find lyrics for a Track. With an Apple Track id (and 'apple' allowed), Paxsenix is asked first;
  * when it has no lyrics, is down or its circuit is open, the parallel race of the other sources
  * runs as the fallback.
  *
  * A failed fallback only means "not found" when Paxsenix said so too (or was not asked): after a
  * Paxsenix outage the Track may still have lyrics there, so the failure must stay retryable.
  *
- * @param {string} title - The song title.
+ * @param {string} title - The Track title.
  * @param {string} artistName - The artist name.
- * @param {string[]} [allowedProviders] - Optional list of allowed provider identifiers.
- * @param {number} [appleTrackId] - The Track's Apple id, when Track search came from iTunes.
- * @returns {Promise<string>} A promise resolving to the song lyrics.
+ * @param {FindLyricsOptions} [options] - Allowed providers and the Track's Apple id.
+ * @returns {Promise<string>} A promise resolving to the Track's lyrics.
  */
 export async function findLyrics(
   title: string,
   artistName: string,
-  allowedProviders?: string[],
-  appleTrackId?: number
+  { allowedProviders, appleTrackId }: FindLyricsOptions = {}
 ): Promise<string> {
   const isEnabled = (provider: string) => !allowedProviders || allowedProviders.includes(provider);
   if (appleTrackId === undefined || !isEnabled('apple')) {
@@ -346,14 +352,10 @@ export async function GET(request: NextRequest) {
   }
 
   // Only a positive integer is an Apple Track id; anything else is ignored.
-  const appleTrackIdParam = request.nextUrl.searchParams.get('appleTrackId');
-  const appleTrackId =
-    appleTrackIdParam && /^[1-9]\d*$/.test(appleTrackIdParam.trim())
-      ? Number(appleTrackIdParam.trim())
-      : undefined;
+  const appleTrackId = parseAppleId(request.nextUrl.searchParams.get('appleTrackId'));
 
   try {
-    const rawLyrics: string = await findLyrics(title, artist, allowedProviders, appleTrackId);
+    const rawLyrics: string = await findLyrics(title, artist, { allowedProviders, appleTrackId });
 
     // Parse raw lyrics into structured lines
     const lines = rawLyrics.split('\n').filter((line: string) => line.trim() !== '');

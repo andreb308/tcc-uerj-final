@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { TargetLanguage, intakeFormSchema } from '@/lib/schemas/report';
+import type { ArtistResult } from '@/lib/artist-search';
 import type { TrackSearchResult } from '@/lib/track-search';
 
 import { useRouter } from 'next/navigation';
@@ -68,13 +69,6 @@ function FormFieldRow({ id, label, htmlFor, children, isLocked }: FormFieldRowPr
   );
 }
 
-/** One artist suggestion. Only iTunes suggestions carry `appleArtistId` (ADR 0008). */
-interface ArtistResult {
-  id: string;
-  name: string;
-  appleArtistId?: number;
-}
-
 const TOUR_PRESET_TRACK: TrackSearchResult = {
   id: 3579685431,
   title: 'The Fate of Ophelia',
@@ -124,7 +118,7 @@ interface SearchText {
   artist: string;
   title: string;
   /** Narrows the Track search to this Apple artist, when one was picked. */
-  artistId?: number;
+  appleArtistId?: number;
 }
 
 const NO_SEARCH: SearchText = { artist: '', title: '' };
@@ -218,13 +212,13 @@ export function IntakeForm() {
         if (appleArtistId === draft.appleArtistId) return current;
         return {
           draft: { ...draft, appleArtistId },
-          searchText: { ...searchText, artistId: appleArtistId },
+          searchText: { ...searchText, appleArtistId },
         };
       }
       const titleText = draft.track ? '' : draft.titleText;
       return {
         draft: { ...draft, artistText, appleArtistId, titleText, track: null, verseSelection: '' },
-        searchText: { artist: artistText, title: titleText, artistId: appleArtistId },
+        searchText: { artist: artistText, title: titleText, appleArtistId },
       };
     });
 
@@ -232,7 +226,11 @@ export function IntakeForm() {
   const changeTitle = (titleText: string) =>
     setIntake(({ draft }) => ({
       draft: { ...draft, titleText, track: null, verseSelection: '' },
-      searchText: { artist: draft.artistText, title: titleText, artistId: draft.appleArtistId },
+      searchText: {
+        artist: draft.artistText,
+        title: titleText,
+        appleArtistId: draft.appleArtistId,
+      },
     }));
 
   const pickTrack = (track: TrackSearchResult) =>
@@ -253,7 +251,7 @@ export function IntakeForm() {
   const debouncedSearch = useDebounced(searchText, SEARCH_DEBOUNCE_MS);
   const searchArtist = debouncedSearch.artist.trim();
   const searchTitle = debouncedSearch.title.trim();
-  const searchArtistId = debouncedSearch.artistId;
+  const searchAppleArtistId = debouncedSearch.appleArtistId;
   const canSearch = !isReadOnly;
 
   const artistQuery = useQuery({
@@ -264,12 +262,12 @@ export function IntakeForm() {
   });
 
   const trackQuery = useQuery({
-    queryKey: ['track-search', searchTitle, searchArtist, searchArtistId],
+    queryKey: ['track-search', searchTitle, searchArtist, searchAppleArtistId],
     queryFn: () =>
       fetchResults<TrackSearchResult>('/api/songs/search', {
         q: searchTitle,
         artist: searchArtist,
-        ...(searchArtistId !== undefined && { artistId: String(searchArtistId) }),
+        ...(searchAppleArtistId !== undefined && { artistId: String(searchAppleArtistId) }),
       }),
     enabled: canSearch && (searchTitle !== '' || searchArtist !== ''),
     ...REQUEST_OPTIONS,
@@ -476,7 +474,9 @@ export function IntakeForm() {
                     )}
                     <div className="flex flex-col min-w-0 leading-tight">
                       <span className="truncate font-semibold text-foreground">{track.title}</span>
-                      <span className="truncate text-[10px] text-muted-foreground">{track.artist}</span>
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {track.artist}
+                      </span>
                     </div>
                   </ComboboxItem>
                 ))}
@@ -609,7 +609,8 @@ export function IntakeForm() {
                         AUTENTICAÇÃO NECESSÁRIA
                       </span>
                       <span className="font-mono text-xs text-muted-foreground max-w-[320px] leading-relaxed">
-                        Faça login ou crie sua conta para pesquisar artistas, extrair letras e analisar qualquer música.
+                        Faça login ou crie sua conta para pesquisar artistas, extrair letras e
+                        analisar qualquer música.
                       </span>
                     </div>
                     <Button

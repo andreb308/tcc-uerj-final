@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { parseAppleId } from '@/lib/apple-ids';
 import { searchTracks } from '@/lib/track-search';
 
 // Track search for Intake: iTunes first, lyrics.ovh as the silent fallback (lib/track-search.ts).
@@ -13,19 +14,13 @@ export async function GET(request: NextRequest) {
 
   const q = request.nextUrl.searchParams.get('q') ?? '';
   const artist = request.nextUrl.searchParams.get('artist') ?? '';
-  const artistId = parseArtistId(request.nextUrl.searchParams.get('artistId'));
+  const appleArtistId = parseAppleId(request.nextUrl.searchParams.get('artistId'));
 
   try {
-    const results = await searchTracks({ artist, title: q, artistId });
+    const results = await searchTracks({ artist, title: q, appleArtistId });
     return NextResponse.json({ results });
   } catch (error) {
-    console.error('Track search error (iTunes and lyrics.ovh both failed):', error);
+    console.error('[track-search] search failed:', error);
     return NextResponse.json({ results: [] }, { status: 500 });
   }
-}
-
-function parseArtistId(value: string | null): number | undefined {
-  if (!value || !/^\d+$/.test(value)) return undefined;
-  const id = Number(value);
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
