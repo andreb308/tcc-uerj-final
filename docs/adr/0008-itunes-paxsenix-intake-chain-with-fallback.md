@@ -45,3 +45,25 @@ Research (`docs/research/2026-12-18-apple-music-lyrics-research.md`) established
 - The in-memory circuit breaker is per serverless instance (matching the existing in-memory lyrics LRU cache in `app/api/songs/lyrics/route.ts`).
 - `country=br` prioritizes Brazilian releases; if a niche US/JP/KR-only track is missing in the BR storefront, fallback providers still cover it (and the storefront can be tuned via env var).
 - Existing legacy providers (MusicBrainz, `lyrics.ovh`, and the 6 lyrics scrapers) remain maintained as the fallback layer, augmented with LRCLIB.
+
+## Amendment (2026-12-18)
+
+Live testing after the first rollout changed three parts of the decision.
+
+**Context.** iTunes Search only matches whole words, so search-as-you-type failed: "jão coinc" found 0 Tracks, "Coinc" found unrelated ones, and "Coincidências" only appeared once fully typed. Deezer, through `lyrics.ovh`, matches partial words. Separately, Paxsenix answered `503 {"message":"Lyrics service busy; retry later"}` persistently for some Tracks ("The Fate of Ophelia", "Coincidências"); the retry never helped and only delayed the fallback by several seconds.
+
+**Changes.**
+
+1. **Track search order is reversed.** `lyrics.ovh` (Deezer) is the primary Track search again and iTunes is the fallback, used when `lyrics.ovh` fails (non-2xx, network error, unreadable body or one without a Track list). A healthy `lyrics.ovh` answer with no Tracks is final. The iTunes path is unchanged (artist Lookup, `artistId` filtering, `appleTrackId`, mzstatic covers) and also serves a query with only an Apple artist ID, which `lyrics.ovh` can't search. Both sources now give each Track an optional `durationSeconds` (Deezer `duration`; iTunes `trackTimeMillis / 1000`, rounded). Artist search stays on iTunes first.
+2. **The Apple Track id is resolved at lyrics time.** `/api/songs/lyrics` accepts an optional `duration` (positive integer seconds; anything else is ignored). When `appleTrackId` is absent and `'apple'` is enabled, the route runs one iTunes Search (`term` = primary artist + title without its featured part, `entity=song`, the storefront) and takes the first song that matches on all of:
+   - **title:** equal after removing a `(feat. …)`, `(ft. …)`, `(with …)` or `[feat. …]` part and normalizing case, accents and whitespace. Other brackets still have to match exactly, so "Die With A Smile (Acoustic)" does not match "Die With A Smile";
+   - **artist:** the requested artist is Apple's artist credit or the first artist credited in it (split on `&`, `,`, `feat.`, `x` and the like), since Apple credits collaborations in the artist field;
+   - **duration:** within 3 s, when `duration` was given.
+
+   Measured pairs: Deezer "Lady Gaga" / "Die With A Smile" / 250 s matches Apple "Lady Gaga & Bruno Mars" / "Die With A Smile" / 252 s; Deezer "Taylor Swift" / "Fortnight" / 228 s matches Apple "Taylor Swift" / "Fortnight (feat. Post Malone)" / 229 s; Deezer "Anitta" / "Envolver" / 193 s matches Apple "Anitta" / "Envolver" / 194 s. If iTunes is unavailable or nothing matches, Paxsenix is skipped and the fallback race runs as when no id is given. That is not a Paxsenix outage: a failed race still answers `404` when the sources say the lyrics don't exist. A resolved id keys the lyrics cache like an explicit one. Intake sends `duration` whenever the picked Track has one.
+
+3. **A Paxsenix 503 is not retried.** It still fails the request and counts as a circuit-breaker strike. Other transient failures (timeout, network error, 429, other 5xx) keep their single retry, and iTunes behaviour is unchanged.
+
+**Considered.** Keeping iTunes first and adding prefix matching on our side was rejected: iTunes returns nothing to filter for a partial word. Matching on title alone was rejected because Apple puts featured artists in the title ("Fortnight (feat. Post Malone)") or the artist credit ("Lady Gaga & Bruno Mars") where Deezer does not, and version brackets ("(Acoustic)", "(Ao Vivo)") are different Tracks with different lyrics.
+
+**Consequences.** Every lyrics request without an `appleTrackId` costs one extra iTunes Search (3 s per attempt, behind the iTunes circuit breaker). Most Intake Tracks now come from Deezer, so Apple lyrics depend on that match: a Track Apple lists under another title or artist falls back to the race.
