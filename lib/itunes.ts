@@ -17,6 +17,8 @@ export interface ItunesRecord {
   trackName?: string;
   artistName?: string;
   artworkUrl100?: string;
+  /** The Track's length in milliseconds. */
+  trackTimeMillis?: number;
 }
 
 interface ItunesResponse {

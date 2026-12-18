@@ -3,7 +3,8 @@ import { auth } from '@clerk/nextjs/server';
 import { parseAppleId } from '@/lib/apple-ids';
 import { searchTracks } from '@/lib/track-search';
 
-// Track search for Intake: iTunes first, lyrics.ovh as the silent fallback (lib/track-search.ts).
+// Track search for Intake: lyrics.ovh (Deezer) first, iTunes as the silent fallback
+// (lib/track-search.ts).
 // `artistId` is the Apple artist ID picked at Intake; anything but a positive integer is ignored.
 // Signed-in callers only (401 otherwise), so strangers can't use this as a free proxy.
 export async function GET(request: NextRequest) {

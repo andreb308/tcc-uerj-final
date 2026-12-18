@@ -1,10 +1,11 @@
 import type { AlbumCover } from '@/lib/schemas/report';
 import { itunesRecords, type ItunesRecord, type ItunesRequestOptions } from '@/lib/itunes';
 
-// Track search used at Intake (ADR 0008). The primary source is Apple's public iTunes catalog,
-// which returns Apple Track IDs (for Apple Music lyrics) and mzstatic album art. When iTunes is
-// unavailable, it falls back to lyrics.ovh's suggest endpoint, which proxies Deezer search and
-// returns Deezer album art. The album-cover backfill script uses the same search.
+// Track search used at Intake (ADR 0008, amended 2026-12-18). The primary source is lyrics.ovh's
+// suggest endpoint, which proxies Deezer search: it matches partial words, so results show while
+// the user is still typing, and returns Deezer album art. When lyrics.ovh fails, it falls back to
+// Apple's public iTunes catalog, which only matches whole words but returns Apple Track IDs (for
+// Apple Music lyrics) and mzstatic album art. The album-cover backfill script uses the same search.
 
 export interface OvhSearchResponse {
   data: OvhTrack[];
@@ -67,6 +68,8 @@ export interface TrackSearchResult {
   title: string;
   artist: string;
   fullTitle: string;
+  /** The Track's length in whole seconds, when the source gives it. */
+  durationSeconds?: number;
   albumCover: NonNullable<AlbumCover> | null;
 }
 
@@ -93,9 +96,10 @@ export interface SearchTracksOptions {
 const OVH_API_BASE = 'https://api.lyrics.ovh/suggest';
 
 /**
- * Searches for Tracks: iTunes first, lyrics.ovh when iTunes is unavailable. Returns up to `limit`
- * distinct Tracks in the source's relevance order. Throws when lyrics.ovh answers with an error
- * status after iTunes failed, and with the abort error when `signal` aborts.
+ * Searches for Tracks: lyrics.ovh first, iTunes when lyrics.ovh fails (error status, network
+ * error, unreadable body). A healthy lyrics.ovh answer with no Tracks is final. Returns up to
+ * `limit` distinct Tracks in the source's relevance order. Throws when both sources fail, and
+ * with the abort error when `signal` aborts.
  *
  * Catalogs list each release of a Track (single, album, deluxe edition) under its own ID. Lyrics
  * are looked up by artist and title, so releases with the same artist and title are one Track:
@@ -109,14 +113,16 @@ export async function searchTracks(
   const q = title.trim();
   if (!a && !q && appleArtistId === undefined) return [];
 
-  let records: ItunesRecord[];
-  try {
-    records = await searchItunes(a, q, appleArtistId, { fetchImpl, signal });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    console.warn(`[track-search] iTunes failed, falling back to lyrics.ovh: ${String(error)}`);
-    return searchOvh(a, q, limit, { fetchImpl, signal });
+  // lyrics.ovh can't search by Apple artist ID alone.
+  if (a || q) {
+    try {
+      return await searchOvh(a, q, limit, { fetchImpl, signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn(`[track-search] lyrics.ovh failed, falling back to iTunes: ${String(error)}`);
+    }
   }
+  const records = await searchItunes(a, q, appleArtistId, { fetchImpl, signal });
   return uniqueTracks(records.map(fromItunes)).slice(0, limit);
 }
 
@@ -149,15 +155,13 @@ async function searchItunes(
   return byPickedArtist.length > 0 ? byPickedArtist : tracks;
 }
 
-/** The legacy Track search: lyrics.ovh (Deezer). */
+/** The primary Track search: lyrics.ovh (Deezer). Throws on anything but a readable 2xx. */
 async function searchOvh(
   artist: string,
   title: string,
   limit: number,
   { fetchImpl, signal }: { fetchImpl: typeof fetch; signal?: AbortSignal }
 ): Promise<TrackSearchResult[]> {
-  // lyrics.ovh can't search by Apple artist ID.
-  if (!artist && !title) return [];
   // Prepend the artist when given, for better relevance.
   const a = artist.toLowerCase();
   const query = a ? `${a} ${title}` : title;
@@ -170,7 +174,8 @@ async function searchOvh(
   }
 
   const data: OvhSearchResponse = await res.json();
-  return uniqueTracks((data.data ?? []).map(fromOvh)).slice(0, limit);
+  if (!Array.isArray(data?.data)) throw new Error('lyrics.ovh answered without a Track list');
+  return uniqueTracks(data.data.map(fromOvh)).slice(0, limit);
 }
 
 function isSong(record: ItunesRecord): boolean {
@@ -200,6 +205,9 @@ function fromItunes(record: ItunesRecord): TrackSearchResult {
     title,
     artist,
     fullTitle: `${title} by ${artist}`,
+    ...(record.trackTimeMillis
+      ? { durationSeconds: Math.round(record.trackTimeMillis / 1000) }
+      : {}),
     albumCover: scaledArtwork(record.artworkUrl100),
   };
 }
@@ -224,6 +232,7 @@ function fromOvh(track: OvhTrack): TrackSearchResult {
     title: track.title,
     artist: track.artist.name,
     fullTitle: `${track.title} by ${track.artist.name}`,
+    ...(track.duration ? { durationSeconds: track.duration } : {}),
     albumCover: track.album
       ? {
           small: track.album.cover_small,
