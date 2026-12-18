@@ -8,9 +8,9 @@ import { fromParolesNet } from './sources/parolesnet';
 import { fromLyricsMania } from './sources/lyricsmania';
 import { fromLetras } from './sources/letras';
 import { fromLyricsCom } from './sources/lyricscom';
-import { fromApple } from './sources/apple';
+import { fromApple, resolveAppleTrackId } from './sources/apple';
 import { fromLrclib } from './sources/lrclib';
-import { LyricsNotFoundError, saysLyricsDoNotExist } from './helpers';
+import { LyricsNotFoundError, primaryArtist, saysLyricsDoNotExist } from './helpers';
 
 // ── LRU Cache ────────────────────────────────────────────────
 
@@ -91,6 +91,8 @@ export interface FindLyricsOptions {
   allowedProviders?: string[];
   /** The Track's Apple id, when Track search came from iTunes. */
   appleTrackId?: number;
+  /** The Track's length in seconds, to match it on iTunes when there is no Apple id. */
+  durationSeconds?: number;
   /** The client's abort signal: aborting cancels the Paxsenix request and skips the fallback. */
   signal?: AbortSignal;
 }
@@ -98,7 +100,9 @@ export interface FindLyricsOptions {
 /**
  * Find lyrics for a Track. With an Apple Track id (and 'apple' allowed), Paxsenix is asked first;
  * when it has no lyrics, is down or its circuit is open, the parallel race of the other sources
- * runs as the fallback.
+ * runs as the fallback. Without an id, one iTunes Search looks for the Track first (by title,
+ * artist and duration); when iTunes is down or nothing matches, only the race runs, as if
+ * Paxsenix had not been asked.
  *
  * A failed fallback only means "not found" when Paxsenix said so too (or was not asked): after a
  * Paxsenix outage the Track may still have lyrics there, so the failure must stay retryable.
@@ -111,9 +115,19 @@ export interface FindLyricsOptions {
 export async function findLyrics(
   title: string,
   artistName: string,
-  { allowedProviders, appleTrackId, signal }: FindLyricsOptions = {}
+  {
+    allowedProviders,
+    appleTrackId: givenAppleTrackId,
+    durationSeconds,
+    signal,
+  }: FindLyricsOptions = {}
 ): Promise<string> {
   const isEnabled = (provider: string) => !allowedProviders || allowedProviders.includes(provider);
+  const appleTrackId =
+    givenAppleTrackId ??
+    (isEnabled('apple')
+      ? await resolveAppleTrackId(title, artistName, { durationSeconds, signal })
+      : undefined);
   if (appleTrackId === undefined || !isEnabled('apple')) {
     return raceLyrics(title, artistName, allowedProviders, appleTrackId);
   }
@@ -292,13 +306,10 @@ function raceLyrics(
   }
 
   // If artist contains separators (feat., &, /), try with just the primary artist
-  // feat./ft./featuring only as whole words, so names like "Taylor Swift" or "Daft Punk" stay whole.
-  const primaryArtist = artistName
-    .split(/\s*(?:\b(?:feat|ft)\b\.?|\bfeaturing\b|&|\/|,|;)\s*/i)[0]
-    .trim();
-  if (primaryArtist && primaryArtist.length > 1 && primaryArtist !== artistName) {
+  const primary = primaryArtist(artistName);
+  if (primary && primary.length > 1 && primary !== artistName) {
     promises.push(
-      raceLyrics(title, primaryArtist, allowedProviders, appleTrackId).then((l) => ({
+      raceLyrics(title, primary, allowedProviders, appleTrackId).then((l) => ({
         source: 'Fallback (Primary Artist)',
         lyrics: l,
       }))
@@ -368,11 +379,15 @@ export async function GET(request: NextRequest) {
 
   // Only a positive integer is an Apple Track id; anything else is ignored.
   const appleTrackId = parseAppleId(request.nextUrl.searchParams.get('appleTrackId'));
+  // The Track's length in whole seconds; anything but a positive integer is ignored.
+  const durationText = request.nextUrl.searchParams.get('duration')?.trim() ?? '';
+  const durationSeconds = /^[1-9]\d{0,5}$/.test(durationText) ? Number(durationText) : undefined;
 
   try {
     const rawLyrics: string = await findLyrics(title, artist, {
       allowedProviders,
       appleTrackId,
+      durationSeconds,
       signal: request.signal,
     });
 

@@ -336,7 +336,7 @@ describe('GET /api/songs/lyrics', () => {
       expect(paxsenixCalls()).toBe(7);
     });
 
-    it('never asks Paxsenix without an Apple Track id', async () => {
+    it('never asks Paxsenix when no Apple Track id is given or found', async () => {
       signInAs(OWNER);
       stubUpstreams(appleLyrics);
 
@@ -416,6 +416,253 @@ describe('GET /api/songs/lyrics', () => {
         expect(res.status).toBe(500);
         expect(paxsenixCalls()).toBe(6);
       });
+    });
+  });
+
+  // Track search answers from Deezer first, whose Tracks carry no Apple id: the route finds it with
+  // one iTunes Search, matching title, artist and (when given) duration (ADR 0008 amendment).
+  describe('resolving the Apple Track id when none is given', () => {
+    const PAXSENIX = 'https://lyrics.paxsenix.org/apple-music/lyrics';
+    const ITUNES_SEARCH = 'https://itunes.apple.com/search?';
+    const LRCLIB_GET = 'https://lrclib.net/api/get?';
+    const APPLE_PLAIN = '[Verse]\nAn invented Apple line\nAnother invented Apple line';
+
+    const appleSong = (
+      trackId: number,
+      artistName: string,
+      trackName: string,
+      seconds: number
+    ) => ({
+      wrapperType: 'track',
+      kind: 'song',
+      trackId,
+      artistName,
+      trackName,
+      trackTimeMillis: seconds * 1000 + 300,
+    });
+    const urls = () => fetchStub.mock.calls.map(([url]) => String(url));
+    const paxsenixUrls = () => urls().filter((url) => url.startsWith(PAXSENIX));
+    const itunesUrls = () => urls().filter((url) => url.startsWith(ITUNES_SEARCH));
+
+    /** iTunes answers `songs` (or fails); Paxsenix has lyrics; LRCLIB has them unless told not to. */
+    function stubUpstreams(
+      songs: ReturnType<typeof appleSong>[] | 'down',
+      { fallbackFinds = true } = {}
+    ) {
+      fetchStub.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith(ITUNES_SEARCH)) {
+          if (songs === 'down') return new Response('Unavailable', { status: 503 });
+          return Response.json({ resultCount: songs.length, results: songs });
+        }
+        if (url.startsWith(PAXSENIX)) return Response.json({ plain: APPLE_PLAIN });
+        if (url.startsWith(LRCLIB_GET) && fallbackFinds) {
+          return Response.json({ plainLyrics: 'An invented fallback line\nAnother one' });
+        }
+        if (url.includes('lrclib.net/api/search')) return Response.json([]);
+        return new Response('Not Found', { status: 404 });
+      });
+    }
+
+    async function firstLine(query: string) {
+      const res = await getLyrics(query);
+      expect(res.status).toBe(200);
+      return (await res.json()).lyrics.find((l: { text: string }) => l.text).text;
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    // Real pairs: what Deezer lists, and what Apple lists for the same Track.
+    it.each([
+      [
+        'Lady Gaga',
+        'Die With A Smile',
+        250,
+        appleSong(1, 'Lady Gaga & Bruno Mars', 'Die With A Smile', 252),
+      ],
+      [
+        'Taylor Swift',
+        'Fortnight',
+        228,
+        appleSong(2, 'Taylor Swift', 'Fortnight (feat. Post Malone)', 229),
+      ],
+      ['Anitta', 'Envolver', 193, appleSong(3, 'Anitta', 'Envolver', 194)],
+    ])(
+      'finds %s - %s (%i s) on iTunes and answers from Paxsenix',
+      async (artist, title, duration, song) => {
+        signInAs(OWNER);
+        stubUpstreams([song]);
+
+        const query = `?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&duration=${duration}`;
+        expect(await firstLine(query)).toBe('An invented Apple line');
+
+        const search = new URL(itunesUrls()[0]);
+        expect(Object.fromEntries(search.searchParams)).toEqual({
+          term: `${artist} ${title}`,
+          entity: 'song',
+          country: 'br',
+          limit: '25',
+        });
+        expect(paxsenixUrls()).toEqual([`${PAXSENIX}?id=${song.trackId}`]);
+      }
+    );
+
+    it.each([
+      [
+        'another version of the title',
+        'Die With A Smile (Acoustic)',
+        appleSong(1, 'Lady Gaga & Bruno Mars', 'Die With A Smile', 252),
+      ],
+      [
+        'a length more than 3 s apart',
+        'Die With A Smile',
+        appleSong(1, 'Lady Gaga & Bruno Mars', 'Die With A Smile', 254),
+      ],
+      ['another artist', 'Die With A Smile', appleSong(1, 'Cover Band', 'Die With A Smile', 250)],
+      [
+        'the requested artist only as a guest',
+        'Die With A Smile',
+        appleSong(1, 'Bruno Mars & Lady Gaga', 'Die With A Smile', 250),
+      ],
+    ])(
+      'skips Paxsenix and answers from the other sources when iTunes only has %s',
+      async (_, title, song) => {
+        signInAs(OWNER);
+        stubUpstreams([song]);
+
+        const query = `?artist=Lady%20Gaga&title=${encodeURIComponent(title)}&duration=250`;
+        expect(await firstLine(query)).toBe('An invented fallback line');
+        expect(itunesUrls()).toHaveLength(1);
+        expect(paxsenixUrls()).toEqual([]);
+      }
+    );
+
+    it('takes the first iTunes result that matches, ignoring case, accents and spacing', async () => {
+      signInAs(OWNER);
+      stubUpstreams([
+        appleSong(10, 'Jão', 'Coincidências (Ao Vivo)', 200),
+        appleSong(11, 'JAO', 'coincidencias', 200),
+        appleSong(12, 'Jão', 'Coincidências', 199),
+      ]);
+
+      await firstLine(
+        `?artist=J%C3%A3o&title=${encodeURIComponent('Coincidências ')}&duration=201`
+      );
+
+      expect(paxsenixUrls()).toEqual([`${PAXSENIX}?id=11`]);
+    });
+
+    it('removes a featured part from the requested title too, and searches without it', async () => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(2, 'Taylor Swift', 'Fortnight (feat. Post Malone)', 229)]);
+
+      await firstLine('?artist=Taylor%20Swift&title=Fortnight%20%5Bfeat.%20Post%20Malone%5D');
+
+      expect(new URL(itunesUrls()[0]).searchParams.get('term')).toBe('Taylor Swift Fortnight');
+      expect(paxsenixUrls()).toEqual([`${PAXSENIX}?id=2`]);
+    });
+
+    it.each([
+      ['', 31],
+      ['&duration=abc', 32],
+      ['&duration=0', 33],
+      ['&duration=-250', 34],
+      ['&duration=250.5', 35],
+    ])('does not compare lengths without a valid duration ("%s")', async (durationParam, id) => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(id, 'Anitta', `Long ${id}`, 500)]);
+
+      expect(await firstLine(`?artist=Anitta&title=Long%20${id}${durationParam}`)).toBe(
+        'An invented Apple line'
+      );
+      expect(paxsenixUrls()).toEqual([`${PAXSENIX}?id=${id}`]);
+    });
+
+    it('does not search iTunes when an Apple Track id is given', async () => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(3, 'Anitta', 'Envolver', 194)]);
+
+      await firstLine('?artist=Anitta&title=Envolver&duration=193&appleTrackId=77');
+
+      expect(itunesUrls()).toEqual([]);
+      expect(paxsenixUrls()).toEqual([`${PAXSENIX}?id=77`]);
+    });
+
+    it('does not search iTunes when ?providers= leaves Apple out', async () => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(3, 'Anitta', 'Envolver', 194)]);
+
+      await firstLine('?artist=Anitta&title=Envolver&duration=193&providers=lrclib');
+
+      expect(itunesUrls()).toEqual([]);
+      expect(paxsenixUrls()).toEqual([]);
+    });
+
+    it('caches lyrics by the resolved Apple Track id', async () => {
+      signInAs(OWNER);
+      stubUpstreams([appleSong(4, 'Anitta', 'Vai Malandra', 180)]);
+
+      await firstLine('?artist=Anitta&title=Vai%20Malandra&duration=180');
+      await firstLine('?artist=Anitta&title=Vai%20Malandra&duration=180');
+      // The same Track picked from iTunes search, with its id: the same cache entry.
+      await firstLine('?artist=Anitta&title=Vai%20Malandra&appleTrackId=4');
+
+      expect(paxsenixUrls()).toHaveLength(1);
+    });
+
+    it('answers from the other sources when iTunes is down, without asking Paxsenix', async () => {
+      signInAs(OWNER);
+      stubUpstreams('down');
+
+      expect(await firstLine('?artist=Anitta&title=Down&duration=193')).toBe(
+        'An invented fallback line'
+      );
+      expect(paxsenixUrls()).toEqual([]);
+    });
+
+    it.each([
+      ['iTunes is down', 'down' as const],
+      ['nothing on iTunes matches', [appleSong(5, 'Someone Else', 'Nothing', 100)]],
+    ])('answers 404, not 500, when %s and the other sources found none', async (_, songs) => {
+      signInAs(OWNER);
+      stubUpstreams(songs, { fallbackFinds: false });
+
+      const res = await getLyrics('?artist=Nobody&title=Nothing&providers=apple,lrclib');
+
+      expect(res.status).toBe(404);
+      expect(paxsenixUrls()).toEqual([]);
+    });
+
+    it('cancels the iTunes search when the client aborts, without asking any other source', async () => {
+      signInAs(OWNER);
+      // iTunes never answers on its own: only the client's abort settles the request.
+      fetchStub.mockImplementation(
+        (_input, init) =>
+          new Promise<Response>((_, reject) => {
+            const abort = () =>
+              reject(new DOMException('The operation was aborted.', 'AbortError'));
+            if (init?.signal?.aborted) abort();
+            init?.signal?.addEventListener('abort', abort);
+          })
+      );
+      const client = new AbortController();
+
+      const pending = GET(
+        new NextRequest('http://localhost/api/songs/lyrics?artist=Anitta&title=Gone', {
+          signal: client.signal,
+        })
+      );
+      await vi.waitFor(() => expect(itunesUrls()).toHaveLength(1));
+      client.abort();
+      await pending;
+
+      expect(urls()).toHaveLength(1);
     });
   });
 
