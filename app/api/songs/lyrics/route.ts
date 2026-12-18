@@ -48,6 +48,26 @@ function cacheSet(key: string, val: string): void {
   }
 }
 
+/**
+ * The cache key of one lookup. Restricted searches (e.g. only letras) are cached apart from
+ * unrestricted ones, and lookups for a Track's Apple id apart from those without it, even when
+ * `allowedProviders` leaves Apple out.
+ */
+function lyricsCacheKey(
+  title: string,
+  artistName: string,
+  allowedProviders: string[] | undefined,
+  appleTrackId: number | undefined
+): string {
+  return (
+    (appleTrackId !== undefined ? `apple:${appleTrackId}\n` : '') +
+    artistName.toLowerCase() +
+    '\n' +
+    title.toLowerCase() +
+    (allowedProviders ? `\nproviders:${allowedProviders.join(',')}` : '')
+  );
+}
+
 // ── Valid Providers List ─────────────────────────────────────
 
 /** Providers raced in parallel; Apple (Paxsenix) runs on its own before them. */
@@ -95,15 +115,10 @@ export async function findLyrics(
 ): Promise<string> {
   const isEnabled = (provider: string) => !allowedProviders || allowedProviders.includes(provider);
   if (appleTrackId === undefined || !isEnabled('apple')) {
-    return raceLyrics(title, artistName, allowedProviders);
+    return raceLyrics(title, artistName, allowedProviders, appleTrackId);
   }
 
-  const key =
-    `apple:${appleTrackId}\n` +
-    artistName.toLowerCase() +
-    '\n' +
-    title.toLowerCase() +
-    (allowedProviders ? `\nproviders:${allowedProviders.join(',')}` : '');
+  const key = lyricsCacheKey(title, artistName, allowedProviders, appleTrackId);
   const cached = cacheGet(key);
   if (cached) return cached;
 
@@ -123,9 +138,7 @@ export async function findLyrics(
 
   if (!RACE_PROVIDERS.some(isEnabled)) throw appleFailure;
   try {
-    const lyrics = await raceLyrics(title, artistName, allowedProviders);
-    cacheSet(key, lyrics);
-    return lyrics;
+    return await raceLyrics(title, artistName, allowedProviders, appleTrackId);
   } catch (raceFailure) {
     if (appleFailure instanceof LyricsNotFoundError) throw raceFailure;
     throw new Error('Apple Music was unavailable and no other source found the lyrics', {
@@ -141,20 +154,16 @@ export async function findLyrics(
  * @param {string} title - The song title.
  * @param {string} artistName - The artist name.
  * @param {string[]} [allowedProviders] - Optional list of allowed provider identifiers.
+ * @param {number} [appleTrackId] - The Track's Apple id, which only keys the cache here.
  * @returns {Promise<string>} A promise resolving to the song lyrics.
  */
 function raceLyrics(
   title: string,
   artistName: string,
-  allowedProviders?: string[]
+  allowedProviders?: string[],
+  appleTrackId?: number
 ): Promise<string> {
-  // Append active allowedProviders to the cache key so that restricted searches
-  // (e.g. only letras) are cached independently from unrestricted/general searches.
-  const key =
-    artistName.toLowerCase() +
-    '\n' +
-    title.toLowerCase() +
-    (allowedProviders ? `\nproviders:${allowedProviders.join(',')}` : '');
+  const key = lyricsCacheKey(title, artistName, allowedProviders, appleTrackId);
   const cached = cacheGet(key);
   if (cached) return Promise.resolve(cached);
 
@@ -275,7 +284,7 @@ function raceLyrics(
       .replace(/\[.*\]/g, '')
       .trim();
     promises.push(
-      raceLyrics(cleanTitle, artistName, allowedProviders).then((l) => ({
+      raceLyrics(cleanTitle, artistName, allowedProviders, appleTrackId).then((l) => ({
         source: 'Fallback (Clean Title)',
         lyrics: l,
       }))
@@ -286,7 +295,7 @@ function raceLyrics(
   const primaryArtist = artistName.split(/\s*(?:feat\.?|ft\.?|featuring|&|\/|,|;)\s*/i)[0].trim();
   if (primaryArtist && primaryArtist.length > 1 && primaryArtist !== artistName) {
     promises.push(
-      raceLyrics(title, primaryArtist, allowedProviders).then((l) => ({
+      raceLyrics(title, primaryArtist, allowedProviders, appleTrackId).then((l) => ({
         source: 'Fallback (Primary Artist)',
         lyrics: l,
       }))

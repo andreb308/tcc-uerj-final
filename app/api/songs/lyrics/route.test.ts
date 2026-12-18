@@ -217,6 +217,20 @@ describe('GET /api/songs/lyrics', () => {
       expect(String(fetchStub.mock.calls.at(-1)?.[0])).toBe(`${PAXSENIX}?id=502`);
     });
 
+    it('caches lyrics per Apple Track id even when ?providers= leaves Apple out', async () => {
+      signInAs(OWNER);
+      stubUpstreams(appleLyrics);
+      const query = '?artist=Adele&title=Releases&providers=lrclib&appleTrackId=';
+
+      expect((await getLyrics(`${query}511`)).status).toBe(200);
+      expect((await getLyrics(`${query}511`)).status).toBe(200);
+      expect(lrclibCalls()).toBe(1);
+
+      expect((await getLyrics(`${query}512`)).status).toBe(200);
+      expect(lrclibCalls()).toBe(2);
+      expect(paxsenixCalls()).toBe(0);
+    });
+
     it.each([
       ['has no such Track (404)', notOnApple, 61],
       ['has no plain lyrics', instrumental, 62],
