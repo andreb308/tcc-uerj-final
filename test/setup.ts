@@ -2,6 +2,7 @@ import { afterAll, beforeEach, vi } from 'vitest';
 import { signOut } from './helpers/auth';
 import { resetDatabase, testDb } from './helpers/db';
 import { resetGenerator } from './helpers/generator';
+import { resetCircuitBreakers } from '@/lib/upstream-resilience';
 
 // Clerk's server SDK is replaced by the stub in helpers/auth.ts, so each test picks its caller
 // with `signInAs(userId)` / `signOut()`.
@@ -14,6 +15,7 @@ vi.mock('@/lib/report-generator', async () => (await import('./helpers/generator
 beforeEach(async () => {
   signOut();
   resetGenerator();
+  resetCircuitBreakers();
   await resetDatabase();
 });
 
