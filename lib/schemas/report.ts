@@ -85,13 +85,44 @@ export type AlbumCover = z.infer<typeof albumCoverSchema>;
 // Form schemas
 // ---------------------------------------------------------------------------
 
+// Used by the Intake form and by createReportAction. The length limits apply only when creating an
+// Analysis Report: `reportRecordSchema` has none, so existing longer reports keep opening.
+
+/** Longest artist name and Track title accepted at Intake, in characters. */
+export const INTAKE_NAME_MAX_LENGTH = 500;
+/** Longest Verse Selection accepted at Intake, in characters. It goes whole into the AI prompt. */
+export const VERSE_SELECTION_MAX_LENGTH = 20_000;
+
+/** A limit as Portuguese-speaking users read it, e.g. 20000 as "20.000". */
+const formatLimit = (limit: number) => limit.toLocaleString('pt-BR');
+
+/**
+ * Required text. Whitespace alone counts as empty, but a valid value is never trimmed: what is
+ * stored is exactly what the user submitted, so the Verse Selection text format stays intact.
+ */
+function intakeText(maxLength: number, messages: { required: string; tooLong: string }) {
+  return z
+    .string(messages.required)
+    .refine((value) => value.trim() !== '', { message: messages.required, abort: true })
+    .max(maxLength, messages.tooLong);
+}
+
 export const intakeFormSchema = z.object({
-  artist: z.string().min(1, 'Artist name is required'),
-  trackTitle: z.string().min(1, 'Track title is required'),
-  targetLanguage: z.enum(TargetLanguage, {
-    message: 'Invalid target language selected',
+  artist: intakeText(INTAKE_NAME_MAX_LENGTH, {
+    required: 'Informe o artista',
+    tooLong: `Nome do artista muito longo: o limite é de ${formatLimit(INTAKE_NAME_MAX_LENGTH)} caracteres`,
   }),
-  artifactData: z.string().min(1, 'Lyrics data is required — select a song and extract lyrics'),
+  trackTitle: intakeText(INTAKE_NAME_MAX_LENGTH, {
+    required: 'Selecione uma faixa da lista',
+    tooLong: `Título da faixa muito longo: o limite é de ${formatLimit(INTAKE_NAME_MAX_LENGTH)} caracteres`,
+  }),
+  targetLanguage: z.enum(TargetLanguage, {
+    message: 'Selecione um idioma válido',
+  }),
+  artifactData: intakeText(VERSE_SELECTION_MAX_LENGTH, {
+    required: 'Selecione um trecho da letra',
+    tooLong: `O trecho selecionado é muito longo: o limite é de ${formatLimit(VERSE_SELECTION_MAX_LENGTH)} caracteres. Escolha um trecho menor`,
+  }),
   albumCover: albumCoverSchema,
 });
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { fromGenius } from './sources/genius';
 import { fromOvh } from './sources/ovh';
 import { fromAZLyrics } from './sources/azlyrics';
@@ -6,6 +7,7 @@ import { fromParolesNet } from './sources/parolesnet';
 import { fromLyricsMania } from './sources/lyricsmania';
 import { fromLetras } from './sources/letras';
 import { fromLyricsCom } from './sources/lyricscom';
+import { saysLyricsDoNotExist } from './helpers';
 
 // ── LRU Cache ────────────────────────────────────────────────
 
@@ -229,11 +231,17 @@ export function findLyrics(
 
 /**
  * GET route handler to retrieve structured lyrics for a given song.
+ * Signed-in callers only (401 otherwise), so strangers can't use this as a free proxy.
  *
  * @param {NextRequest} request - The incoming Next.js request containing the artist and title query parameters.
  * @returns {Promise<NextResponse>} JSON response containing the parsed and annotated lyrics, or an error response.
  */
 export async function GET(request: NextRequest) {
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json({ error: 'Sign in to get lyrics' }, { status: 401 });
+  }
+
   const artist = request.nextUrl.searchParams.get('artist');
   const title = request.nextUrl.searchParams.get('title');
 
@@ -294,6 +302,10 @@ export async function GET(request: NextRequest) {
       fullTitle: `${artist} - ${title}`,
     });
   } catch (error) {
+    // 404 tells the user to choose another Track, 500 that retrying may help.
+    if (saysLyricsDoNotExist(error)) {
+      return NextResponse.json({ error: 'Lyrics not found' }, { status: 404 });
+    }
     console.error('Failed to fetch lyrics:', error);
     return NextResponse.json({ error: 'Failed to fetch lyrics' }, { status: 500 });
   }
