@@ -136,7 +136,10 @@ describe('searchTracks', () => {
       ],
     });
 
-    const results = await searchTracks({ artist: 'Daft Punk', artistId: 5468295 }, { fetchImpl });
+    const results = await searchTracks(
+      { artist: 'Daft Punk', appleArtistId: 5468295 },
+      { fetchImpl }
+    );
 
     const url = new URL(urls[0]);
     expect(urls).toHaveLength(1);
@@ -170,7 +173,7 @@ describe('searchTracks', () => {
     });
 
     const results = await searchTracks(
-      { artist: 'Daft Punk', title: 'get lucky', artistId: 5468295 },
+      { artist: 'Daft Punk', title: 'get lucky', appleArtistId: 5468295 },
       { fetchImpl }
     );
 
@@ -189,7 +192,7 @@ describe('searchTracks', () => {
     });
 
     const results = await searchTracks(
-      { artist: 'Daft Punk', title: 'harder', artistId: 5468295 },
+      { artist: 'Daft Punk', title: 'harder', appleArtistId: 5468295 },
       { fetchImpl }
     );
 
@@ -269,7 +272,7 @@ describe('searchTracks', () => {
   it('does not ask lyrics.ovh for an empty query when only an artist ID was given', async () => {
     const { fetchImpl, urls } = stubUpstreams({ itunes: [itunesDown] });
 
-    expect(await searchTracks({ artistId: 5468295 }, { fetchImpl })).toEqual([]);
+    expect(await searchTracks({ appleArtistId: 5468295 }, { fetchImpl })).toEqual([]);
     expect(urls.every((u) => u.startsWith('https://itunes.apple.com/'))).toBe(true);
   });
 });

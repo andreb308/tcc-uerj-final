@@ -1,27 +1,10 @@
 import type { AlbumCover } from '@/lib/schemas/report';
-import { itunesStorefront } from '@/lib/upstream-config';
-import { fetchUpstream } from '@/lib/upstream-resilience';
+import { itunesRecords, type ItunesRecord } from '@/lib/itunes';
 
 // Track search used at Intake (ADR 0008). The primary source is Apple's public iTunes catalog,
 // which returns Apple Track IDs (for Apple Music lyrics) and mzstatic album art. When iTunes is
 // unavailable, it falls back to lyrics.ovh's suggest endpoint, which proxies Deezer search and
 // returns Deezer album art. The album-cover backfill script uses the same search.
-
-/** One record of an iTunes Search or Lookup answer. Lookup also lists the artist itself. */
-export interface ItunesRecord {
-  wrapperType: string;
-  kind?: string;
-  trackId?: number;
-  artistId?: number;
-  trackName?: string;
-  artistName?: string;
-  artworkUrl100?: string;
-}
-
-export interface ItunesResponse {
-  resultCount: number;
-  results: ItunesRecord[];
-}
 
 export interface OvhSearchResponse {
   data: OvhTrack[];
@@ -93,72 +76,67 @@ export interface TrackQuery {
   /** Free text, usually the track title. */
   title?: string;
   /** Apple artist ID of the artist picked at Intake, to search that artist's catalog. */
-  artistId?: number;
+  appleArtistId?: number;
 }
 
 export type SearchTracks = (query: TrackQuery) => Promise<TrackSearchResult[]>;
 
 const OVH_API_BASE = 'https://api.lyrics.ovh/suggest';
-const ITUNES_API_BASE = 'https://itunes.apple.com';
-const ITUNES_LIMIT = '25';
 
 /**
  * Searches for Tracks: iTunes first, lyrics.ovh when iTunes is unavailable. Returns up to `limit`
  * distinct Tracks in the source's relevance order. Throws when lyrics.ovh answers with an error
  * status after iTunes failed.
  *
- * Catalogs list each release of a song (single, album, deluxe edition) under its own ID. Lyrics
+ * Catalogs list each release of a Track (single, album, deluxe edition) under its own ID. Lyrics
  * are looked up by artist and title, so releases with the same artist and title are one Track:
  * only the first, most relevant one is kept.
  */
 export async function searchTracks(
-  { artist = '', title = '', artistId }: TrackQuery,
+  { artist = '', title = '', appleArtistId }: TrackQuery,
   { limit = 5, fetchImpl = fetch }: { limit?: number; fetchImpl?: typeof fetch } = {}
 ): Promise<TrackSearchResult[]> {
   const a = artist.trim();
   const q = title.trim();
-  if (!a && !q && artistId === undefined) return [];
+  if (!a && !q && appleArtistId === undefined) return [];
 
-  let songs: ItunesRecord[];
+  let records: ItunesRecord[];
   try {
-    songs = await searchItunes(a, q, artistId, fetchImpl);
+    records = await searchItunes(a, q, appleArtistId, fetchImpl);
   } catch (error) {
     console.warn(`[track-search] iTunes failed, falling back to lyrics.ovh: ${String(error)}`);
     return searchOvh(a, q, limit, fetchImpl);
   }
-  return uniqueTracks(songs.map(fromItunes)).slice(0, limit);
+  return uniqueTracks(records.map(fromItunes)).slice(0, limit);
 }
 
 /**
- * The song records iTunes answers for the query. Throws when iTunes is unavailable (after the
+ * The Track records iTunes answers for the query. Throws when iTunes is unavailable (after the
  * retry, or circuit open) or answers with anything but a readable 2xx.
  *
  * - Artist picked, no title: the artist's catalog, through Lookup.
- * - Otherwise: song Search for "artist title". With an artist picked, only that artist's songs
+ * - Otherwise: iTunes Search for "artist title". With an artist picked, only that artist's Tracks
  *   are kept, unless none match its ID: then all are kept, so collaborations credited to
  *   another artist ID still show.
  */
 async function searchItunes(
   artist: string,
   title: string,
-  artistId: number | undefined,
+  appleArtistId: number | undefined,
   fetchImpl: typeof fetch
 ): Promise<ItunesRecord[]> {
-  const params = { entity: 'song', country: itunesStorefront(), limit: ITUNES_LIMIT };
-  const url =
-    artistId !== undefined && !title
-      ? `${ITUNES_API_BASE}/lookup?${new URLSearchParams({ id: String(artistId), ...params })}`
-      : `${ITUNES_API_BASE}/search?${new URLSearchParams({
-          term: [artist, title].filter(Boolean).join(' '),
-          ...params,
-        })}`;
-  const res = await fetchUpstream('itunes', url, { init: { cache: 'no-store' }, fetchImpl });
-  if (!res.ok) throw new Error(`iTunes responded with ${res.status}`);
-  const data: ItunesResponse = await res.json();
-  const songs = (data.results ?? []).filter(isSong);
-  if (artistId === undefined) return songs;
-  const byArtist = songs.filter((song) => song.artistId === artistId);
-  return byArtist.length > 0 ? byArtist : songs;
+  const records =
+    appleArtistId !== undefined && !title
+      ? await itunesRecords('lookup', { id: String(appleArtistId), entity: 'song' }, { fetchImpl })
+      : await itunesRecords(
+          'search',
+          { term: [artist, title].filter(Boolean).join(' '), entity: 'song' },
+          { fetchImpl }
+        );
+  const tracks = records.filter(isSong);
+  if (appleArtistId === undefined) return tracks;
+  const byPickedArtist = tracks.filter((track) => track.artistId === appleArtistId);
+  return byPickedArtist.length > 0 ? byPickedArtist : tracks;
 }
 
 /** The legacy Track search: lyrics.ovh (Deezer). */
