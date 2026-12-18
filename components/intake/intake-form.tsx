@@ -62,9 +62,7 @@ function FormFieldRow({ id, label, htmlFor, children, isLocked }: FormFieldRowPr
           {label}
         </Label>
       </div>
-      <div className="relative flex min-w-0 flex-1 items-center bg-background">
-        {children}
-      </div>
+      <div className="relative flex min-w-0 flex-1 items-center bg-background">{children}</div>
     </div>
   );
 }
@@ -75,8 +73,10 @@ const TOUR_PRESET_TRACK: TrackSearchResult = {
   artist: 'Taylor Swift',
   fullTitle: 'The Fate of Ophelia by Taylor Swift',
   albumCover: {
-    small: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/56x56-000000-80-0-0.jpg',
-    medium: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/250x250-000000-80-0-0.jpg',
+    small:
+      'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/56x56-000000-80-0-0.jpg',
+    medium:
+      'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/250x250-000000-80-0-0.jpg',
     big: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/500x500-000000-80-0-0.jpg',
     xl: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/1000x1000-000000-80-0-0.jpg',
   },
@@ -591,6 +591,7 @@ export function IntakeForm() {
                   songTitle={shown.track.title}
                   artistName={shown.track.artist}
                   appleTrackId={shown.track.appleTrackId}
+                  durationSeconds={shown.track.durationSeconds}
                   locked={isReadOnly}
                   onConfirm={(lines) =>
                     updateDraft({ verseSelection: formatVerseSelection(lines) })

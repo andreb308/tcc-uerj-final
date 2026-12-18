@@ -1,6 +1,7 @@
 // Apple ids picked at Intake narrow the searches that follow (ADR 0008): an iTunes artist
 // suggestion narrows the Track search to that artist, and an iTunes Track asks for its lyrics
-// by id. Suggestions served by the fallbacks carry no id, and nothing is sent in its place.
+// by id. Suggestions served by Deezer or MusicBrainz carry no id, and nothing is sent in its
+// place: a Deezer Track sends its length instead, so the server can find its Apple id.
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TrackSearchResult } from '@/lib/track-search';
@@ -25,12 +26,29 @@ const DEEZER_YELLOW: TrackSearchResult = {
   fullTitle: 'Yellow by Coldplay',
   albumCover: null,
 };
+const DEEZER_ENVOLVER: TrackSearchResult = {
+  id: 1586254062,
+  title: 'Envolver',
+  artist: 'Anitta',
+  fullTitle: 'Envolver by Anitta',
+  durationSeconds: 193,
+  albumCover: null,
+};
+const ITUNES_FORTNIGHT: TrackSearchResult = {
+  id: 1740019340,
+  appleTrackId: 1740019340,
+  title: 'Fortnight (feat. Post Malone)',
+  artist: 'Taylor Swift',
+  fullTitle: 'Fortnight (feat. Post Malone) by Taylor Swift',
+  durationSeconds: 229,
+  albumCover: null,
+};
 
 const lastTrackSearch = () => api.requests('tracks').at(-1)?.params;
 
 beforeEach(() => {
   api.respond('artists', [ITUNES_ADELE, MUSICBRAINZ_COLDPLAY]);
-  api.respond('tracks', [ITUNES_HELLO, DEEZER_YELLOW]);
+  api.respond('tracks', [ITUNES_HELLO, DEEZER_YELLOW, DEEZER_ENVOLVER, ITUNES_FORTNIGHT]);
   api.respond('lyrics', [{ number: '01', text: 'First line' }]);
 });
 
@@ -89,7 +107,34 @@ describe('picking a Track', () => {
     ]);
   });
 
-  it('asks for the lyrics of a Deezer fallback Track without an id', async () => {
+  it('asks for the lyrics of a Deezer Track with its length, so the server can find its id', async () => {
+    const { user } = renderIntake();
+
+    await pickTrack(user, 'envolver', /Envolver/);
+    await fetchLyrics(user);
+
+    expect(api.requests('lyrics').map(({ params }) => params)).toEqual([
+      { artist: 'Anitta', title: 'Envolver', duration: '193' },
+    ]);
+  });
+
+  it('asks for the lyrics of an iTunes Track with a length by its id and its length', async () => {
+    const { user } = renderIntake();
+
+    await pickTrack(user, 'fortnight', /Fortnight/);
+    await fetchLyrics(user);
+
+    expect(api.requests('lyrics').map(({ params }) => params)).toEqual([
+      {
+        artist: 'Taylor Swift',
+        title: 'Fortnight (feat. Post Malone)',
+        appleTrackId: '1740019340',
+        duration: '229',
+      },
+    ]);
+  });
+
+  it('asks for the lyrics of a Deezer Track without a length by artist and title only', async () => {
     const { user } = renderIntake();
 
     await pickTrack(user, 'yellow', /Yellow/);
