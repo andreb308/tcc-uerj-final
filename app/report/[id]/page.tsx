@@ -649,7 +649,7 @@ function CompleteReport({
       <div className="mb-12 text-center print:hidden">
         <Link
           href="/"
-          className="mt-8 bg-primary text-primary-foreground px-4 py-2 inline-flex items-center gap-2 text-sm font-mono hover:underline hover:text-alert transition-colors"
+          className="mt-8 bg-primary text-primary-foreground px-4 py-2 inline-flex items-center gap-2 text-sm font-mono hover:underline transition-colors"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
           RETURN TO HOMEPAGE

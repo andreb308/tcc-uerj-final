@@ -146,7 +146,7 @@ function highlightQuery(text: string, query: string, keyPrefix: string): React.R
     parts.push(
       <mark
         key={`${keyPrefix}-match-${keyIdx++}`}
-        className="bg-alert/25 text-alert font-bold px-1 rounded-xs border border-alert/40"
+        className="bg-alert/25 text-inherit font-bold px-1 rounded-xs border border-alert/40"
       >
         {remaining.slice(matchIdx, matchIdx + query.length)}
       </mark>
