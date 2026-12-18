@@ -32,9 +32,21 @@ export default defineConfig({
         test: {
           name: 'intake',
           environment: 'jsdom',
-          include: ['**/*.test.tsx'],
+          include: ['components/intake/**/*.test.tsx'],
           exclude,
           setupFiles: ['test/intake/setup.ts'],
+          testTimeout: 15_000,
+        },
+      },
+      {
+        // Other rendered component and page tests. They never start the test database.
+        resolve: { alias },
+        test: {
+          name: 'dom',
+          environment: 'jsdom',
+          include: ['**/*.test.tsx'],
+          exclude: [...exclude, 'components/intake/**/*.test.tsx'],
+          setupFiles: ['test/dom/setup.ts'],
           testTimeout: 15_000,
         },
       },
