@@ -8,6 +8,7 @@ import {
   titleMatches,
   fetchHtml,
   cleanLyrics,
+  LyricsNotFoundError,
 } from '../helpers';
 
 interface LetrasSolrDoc {
@@ -57,12 +58,12 @@ async function searchLetras(title: string, artistName: string, signal?: AbortSig
   
   const songs = docs.filter((doc) => doc.t === "2");
   if (songs.length === 0) {
-    throw new Error('No songs found in Solr results');
+    throw new LyricsNotFoundError('No songs found in Solr results');
   }
   
   const matchingSongs = songs.filter((song) => titleMatches(title, song.txt || ''));
   if (matchingSongs.length === 0) {
-    throw new Error('No title match found in Solr results');
+    throw new LyricsNotFoundError('No title match found in Solr results');
   }
   
   let bestSong = matchingSongs[0];
