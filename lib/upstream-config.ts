@@ -13,7 +13,7 @@ export function itunesStorefront(env: Env = process.env): string {
 
 /**
  * Base URL of the Apple Music lyrics proxy (`APPLE_LYRICS_BASE_URL`, default Paxsenix), without a
- * trailing slash. Lyrics are requested as `<base>?id=<appleTrackId>`.
+ * trailing slash. Lyrics are requested as `<base>/apple-music/lyrics?id=<appleTrackId>`.
  */
 export function appleLyricsBaseUrl(env: Env = process.env): string {
   return env.APPLE_LYRICS_BASE_URL?.trim().replace(/\/+$/, '') || DEFAULT_APPLE_LYRICS_BASE_URL;
