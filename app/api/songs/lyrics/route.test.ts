@@ -64,6 +64,29 @@ describe('GET /api/songs/lyrics', () => {
     expect((await getLyrics(query)).status).toBe(401);
   });
 
+  describe('retrying with the primary artist alone', () => {
+    async function artistsAsked(artist: string) {
+      signInAs(OWNER);
+      fetchStub.mockImplementation(async () => new Response('not found', { status: 404 }));
+      await getLyrics(`?artist=${encodeURIComponent(artist)}&title=Split&providers=lrclib`);
+      return new Set(
+        fetchStub.mock.calls.map(([input]) =>
+          new URL(String(input)).searchParams.get('artist_name')
+        )
+      );
+    }
+
+    it('splits a featured credit off at a whole "feat." word', async () => {
+      expect(await artistsAsked('Daft Punk feat. Pharrell Williams')).toEqual(
+        new Set(['Daft Punk feat. Pharrell Williams', 'Daft Punk'])
+      );
+    });
+
+    it('does not split a name that only contains "ft", like Taylor Swift', async () => {
+      expect(await artistsAsked('Taylor Swift')).toEqual(new Set(['Taylor Swift']));
+    });
+  });
+
   describe('when no source returns lyrics', () => {
     const ALL_SCRAPED = '?providers=genius,azlyrics,parolesnet,lyricsmania,letras';
     // A followed redirect arrives as the page it led to.

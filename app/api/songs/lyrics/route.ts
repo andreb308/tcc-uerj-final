@@ -292,7 +292,10 @@ function raceLyrics(
   }
 
   // If artist contains separators (feat., &, /), try with just the primary artist
-  const primaryArtist = artistName.split(/\s*(?:feat\.?|ft\.?|featuring|&|\/|,|;)\s*/i)[0].trim();
+  // feat./ft./featuring only as whole words, so names like "Taylor Swift" or "Daft Punk" stay whole.
+  const primaryArtist = artistName
+    .split(/\s*(?:\b(?:feat|ft)\b\.?|\bfeaturing\b|&|\/|,|;)\s*/i)[0]
+    .trim();
   if (primaryArtist && primaryArtist.length > 1 && primaryArtist !== artistName) {
     promises.push(
       raceLyrics(title, primaryArtist, allowedProviders, appleTrackId).then((l) => ({
