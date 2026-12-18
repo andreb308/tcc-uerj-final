@@ -146,7 +146,7 @@ function highlightQuery(text: string, query: string, keyPrefix: string): React.R
     parts.push(
       <mark
         key={`${keyPrefix}-match-${keyIdx++}`}
-        className="bg-alert/25 text-alert font-bold px-1 rounded-xs border border-alert/40"
+        className="bg-alert/25 text-inherit font-bold px-1 rounded-xs border border-alert/40"
       >
         {remaining.slice(matchIdx, matchIdx + query.length)}
       </mark>
@@ -549,7 +549,7 @@ export function LyricsInspectorSheet({
                     className={cn(
                       'p-2.5 flex items-start gap-3 border transition-all rounded-none outline-none focus-visible:ring-2 focus-visible:ring-ink',
                       lineContainsActiveIdiom
-                        ? 'border-alert bg-alert/10 shadow-[3px_3px_0px_0px_rgba(242,59,13,0.3)]'
+                        ? 'border-alert bg-alert/10 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.3)]'
                         : 'border-transparent hover:border-ink/20 hover:bg-black/5',
                       line.isAnnotation && 'bg-paper-dim border-ink/20 text-muted-foreground'
                     )}

@@ -12,6 +12,7 @@
   --color-paper-dim: var(--paper-dim);
   --color-ink: var(--ink);
   --color-success: var(--success);
+  --color-alert: var(--alert);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-display: var(--font-display);
@@ -90,6 +91,7 @@
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   --success: #22c55e;
+  --alert: var(--ink);
 }
 
 .dark {
