@@ -216,4 +216,28 @@ describe('GET /api/songs/search', () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ results: [] });
   });
+
+  it('cancels the iTunes request when the client aborts, without falling back to lyrics.ovh', async () => {
+    signInAs(OWNER);
+    // iTunes never answers on its own: only the client's abort settles the request.
+    fetchStub.mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((_, reject) => {
+          const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+          if (init?.signal?.aborted) abort();
+          init?.signal?.addEventListener('abort', abort);
+        })
+    );
+    const client = new AbortController();
+
+    const pending = GET(
+      new NextRequest('http://localhost/api/songs/search?q=hello', { signal: client.signal })
+    );
+    await vi.waitFor(() => expect(itunesUrls()).toHaveLength(1));
+    client.abort();
+    await pending;
+
+    expect(itunesUrls()).toHaveLength(1);
+    expect(ovhUrls()).toEqual([]);
+  });
 });

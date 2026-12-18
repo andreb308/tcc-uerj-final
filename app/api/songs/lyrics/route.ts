@@ -71,6 +71,8 @@ export interface FindLyricsOptions {
   allowedProviders?: string[];
   /** The Track's Apple id, when Track search came from iTunes. */
   appleTrackId?: number;
+  /** The client's abort signal: aborting cancels the Paxsenix request and skips the fallback. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -89,7 +91,7 @@ export interface FindLyricsOptions {
 export async function findLyrics(
   title: string,
   artistName: string,
-  { allowedProviders, appleTrackId }: FindLyricsOptions = {}
+  { allowedProviders, appleTrackId, signal }: FindLyricsOptions = {}
 ): Promise<string> {
   const isEnabled = (provider: string) => !allowedProviders || allowedProviders.includes(provider);
   if (appleTrackId === undefined || !isEnabled('apple')) {
@@ -107,11 +109,12 @@ export async function findLyrics(
 
   let appleFailure: unknown;
   try {
-    const lyrics = await fromApple(appleTrackId);
+    const lyrics = await fromApple(appleTrackId, signal);
     console.log(`[SUCCESS] Selected lyrics from source: Apple Music for Track ${appleTrackId}`);
     cacheSet(key, lyrics);
     return lyrics;
   } catch (error) {
+    if (signal?.aborted) throw error;
     appleFailure = error;
     if (!(error instanceof LyricsNotFoundError)) {
       console.warn('[/lyrics] Apple Music failed:', error instanceof Error ? error.message : error);
@@ -355,7 +358,11 @@ export async function GET(request: NextRequest) {
   const appleTrackId = parseAppleId(request.nextUrl.searchParams.get('appleTrackId'));
 
   try {
-    const rawLyrics: string = await findLyrics(title, artist, { allowedProviders, appleTrackId });
+    const rawLyrics: string = await findLyrics(title, artist, {
+      allowedProviders,
+      appleTrackId,
+      signal: request.signal,
+    });
 
     // Parse raw lyrics into structured lines
     const lines = rawLyrics.split('\n').filter((line: string) => line.trim() !== '');

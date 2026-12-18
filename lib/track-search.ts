@@ -1,5 +1,5 @@
 import type { AlbumCover } from '@/lib/schemas/report';
-import { itunesRecords, type ItunesRecord } from '@/lib/itunes';
+import { itunesRecords, type ItunesRecord, type ItunesRequestOptions } from '@/lib/itunes';
 
 // Track search used at Intake (ADR 0008). The primary source is Apple's public iTunes catalog,
 // which returns Apple Track IDs (for Apple Music lyrics) and mzstatic album art. When iTunes is
@@ -81,12 +81,21 @@ export interface TrackQuery {
 
 export type SearchTracks = (query: TrackQuery) => Promise<TrackSearchResult[]>;
 
+export interface SearchTracksOptions {
+  /** Most Tracks to return (default 5). */
+  limit?: number;
+  /** Defaults to the global fetch. */
+  fetchImpl?: typeof fetch;
+  /** The client's abort signal: aborting cancels the upstream request and skips the fallback. */
+  signal?: AbortSignal;
+}
+
 const OVH_API_BASE = 'https://api.lyrics.ovh/suggest';
 
 /**
  * Searches for Tracks: iTunes first, lyrics.ovh when iTunes is unavailable. Returns up to `limit`
  * distinct Tracks in the source's relevance order. Throws when lyrics.ovh answers with an error
- * status after iTunes failed.
+ * status after iTunes failed, and with the abort error when `signal` aborts.
  *
  * Catalogs list each release of a Track (single, album, deluxe edition) under its own ID. Lyrics
  * are looked up by artist and title, so releases with the same artist and title are one Track:
@@ -94,7 +103,7 @@ const OVH_API_BASE = 'https://api.lyrics.ovh/suggest';
  */
 export async function searchTracks(
   { artist = '', title = '', appleArtistId }: TrackQuery,
-  { limit = 5, fetchImpl = fetch }: { limit?: number; fetchImpl?: typeof fetch } = {}
+  { limit = 5, fetchImpl = fetch, signal }: SearchTracksOptions = {}
 ): Promise<TrackSearchResult[]> {
   const a = artist.trim();
   const q = title.trim();
@@ -102,10 +111,11 @@ export async function searchTracks(
 
   let records: ItunesRecord[];
   try {
-    records = await searchItunes(a, q, appleArtistId, fetchImpl);
+    records = await searchItunes(a, q, appleArtistId, { fetchImpl, signal });
   } catch (error) {
+    if (signal?.aborted) throw error;
     console.warn(`[track-search] iTunes failed, falling back to lyrics.ovh: ${String(error)}`);
-    return searchOvh(a, q, limit, fetchImpl);
+    return searchOvh(a, q, limit, { fetchImpl, signal });
   }
   return uniqueTracks(records.map(fromItunes)).slice(0, limit);
 }
@@ -123,15 +133,15 @@ async function searchItunes(
   artist: string,
   title: string,
   appleArtistId: number | undefined,
-  fetchImpl: typeof fetch
+  options: ItunesRequestOptions
 ): Promise<ItunesRecord[]> {
   const records =
     appleArtistId !== undefined && !title
-      ? await itunesRecords('lookup', { id: String(appleArtistId), entity: 'song' }, { fetchImpl })
+      ? await itunesRecords('lookup', { id: String(appleArtistId), entity: 'song' }, options)
       : await itunesRecords(
           'search',
           { term: [artist, title].filter(Boolean).join(' '), entity: 'song' },
-          { fetchImpl }
+          options
         );
   const tracks = records.filter(isSong);
   if (appleArtistId === undefined) return tracks;
@@ -144,7 +154,7 @@ async function searchOvh(
   artist: string,
   title: string,
   limit: number,
-  fetchImpl: typeof fetch
+  { fetchImpl, signal }: { fetchImpl: typeof fetch; signal?: AbortSignal }
 ): Promise<TrackSearchResult[]> {
   // lyrics.ovh can't search by Apple artist ID.
   if (!artist && !title) return [];
@@ -153,6 +163,7 @@ async function searchOvh(
   const query = a ? `${a} ${title}` : title;
   const res = await fetchImpl(`${OVH_API_BASE}/${encodeURIComponent(query)}`, {
     cache: 'no-store',
+    signal,
   });
   if (!res.ok) {
     throw new Error(`lyrics.ovh API responded with ${res.status}`);

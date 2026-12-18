@@ -17,7 +17,10 @@ export async function GET(request: NextRequest) {
   const appleArtistId = parseAppleId(request.nextUrl.searchParams.get('artistId'));
 
   try {
-    const results = await searchTracks({ artist, title: q, appleArtistId });
+    const results = await searchTracks(
+      { artist, title: q, appleArtistId },
+      { signal: request.signal }
+    );
     return NextResponse.json({ results });
   } catch (error) {
     console.error('[track-search] search failed:', error);

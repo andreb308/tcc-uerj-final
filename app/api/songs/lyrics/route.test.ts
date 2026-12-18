@@ -285,6 +285,33 @@ describe('GET /api/songs/lyrics', () => {
       expect(paxsenixCalls()).toBe(0);
     });
 
+    it('cancels the Paxsenix request when the client aborts, without retrying or falling back', async () => {
+      signInAs(OWNER);
+      // Paxsenix never answers on its own: only the client's abort settles the request.
+      fetchStub.mockImplementation(
+        (_input, init) =>
+          new Promise<Response>((_, reject) => {
+            const abort = () =>
+              reject(new DOMException('The operation was aborted.', 'AbortError'));
+            if (init?.signal?.aborted) abort();
+            init?.signal?.addEventListener('abort', abort);
+          })
+      );
+      const client = new AbortController();
+
+      const pending = GET(
+        new NextRequest(
+          'http://localhost/api/songs/lyrics?artist=Adele&title=Gone&appleTrackId=601',
+          { signal: client.signal }
+        )
+      );
+      await vi.waitFor(() => expect(paxsenixCalls()).toBe(1));
+      client.abort();
+      await pending;
+
+      expect(fetchStub.mock.calls.map(([url]) => String(url))).toEqual([`${PAXSENIX}?id=601`]);
+    });
+
     describe('when no source returns lyrics', () => {
       it.each([
         ['Paxsenix has no such Track', '&appleTrackId=901', notOnApple],

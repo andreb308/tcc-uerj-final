@@ -275,4 +275,25 @@ describe('searchTracks', () => {
     expect(await searchTracks({ appleArtistId: 5468295 }, { fetchImpl })).toEqual([]);
     expect(urls.every((u) => u.startsWith('https://itunes.apple.com/'))).toBe(true);
   });
+
+  it('cancels the iTunes request when the client aborts, without retrying or falling back', async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      urls.push(String(input));
+      // iTunes never answers on its own: only the abort settles the request.
+      return new Promise<Response>((_, reject) => {
+        const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+        if (init?.signal?.aborted) abort();
+        init?.signal?.addEventListener('abort', abort);
+      });
+    }) as unknown as typeof fetch;
+    const client = new AbortController();
+
+    const pending = searchTracks({ title: 'harder' }, { fetchImpl, signal: client.signal });
+    client.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toMatch(/^https:\/\/itunes\.apple\.com\//);
+  });
 });
