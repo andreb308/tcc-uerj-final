@@ -68,9 +68,11 @@ function FormFieldRow({ id, label, htmlFor, children, isLocked }: FormFieldRowPr
   );
 }
 
-interface MBArtistResult {
+/** One artist suggestion. Only iTunes suggestions carry `appleArtistId` (ADR 0008). */
+interface ArtistResult {
   id: string;
   name: string;
+  appleArtistId?: number;
 }
 
 const TOUR_PRESET_TRACK: TrackSearchResult = {
@@ -91,6 +93,11 @@ interface IntakeDraft {
   /** Text in the artist and title fields. It only feeds the search and is never submitted. */
   artistText: string;
   titleText: string;
+  /**
+   * Apple id of the artist suggestion picked for `artistText`, which narrows the Track search to
+   * that artist. Unset for typed text and for suggestions served without one.
+   */
+  appleArtistId?: number;
   /** The Track to analyze. Its artist, title and cover are what gets submitted. */
   track: TrackSearchResult | null;
   /** Lyrics chosen from `track`, so any change of Track clears them. */
@@ -116,6 +123,8 @@ const TOUR_DRAFT: IntakeDraft = {
 interface SearchText {
   artist: string;
   title: string;
+  /** Narrows the Track search to this Apple artist, when one was picked. */
+  artistId?: number;
 }
 
 const NO_SEARCH: SearchText = { artist: '', title: '' };
@@ -196,16 +205,26 @@ export function IntakeForm() {
   const updateDraft = (changes: Partial<IntakeDraft>) =>
     setIntake((current) => ({ ...current, draft: { ...current.draft, ...changes } }));
 
-  /** The user typed or picked an artist. */
-  const changeArtist = (artistText: string) =>
+  /**
+   * The user typed an artist, or picked a suggestion with its Apple id, if it has one. Typing
+   * drops the id of an earlier pick.
+   */
+  const changeArtist = (artistText: string, appleArtistId?: number) =>
     setIntake((current) => {
-      const { draft } = current;
-      // Picking the artist already shown changes nothing.
-      if (artistText === draft.artistText) return current;
+      const { draft, searchText } = current;
+      if (artistText === draft.artistText) {
+        // Picking the artist already shown changes nothing, unless it brings an Apple id to
+        // narrow the next Track search with.
+        if (appleArtistId === draft.appleArtistId) return current;
+        return {
+          draft: { ...draft, appleArtistId },
+          searchText: { ...searchText, artistId: appleArtistId },
+        };
+      }
       const titleText = draft.track ? '' : draft.titleText;
       return {
-        draft: { ...draft, artistText, titleText, track: null, verseSelection: '' },
-        searchText: { artist: artistText, title: titleText },
+        draft: { ...draft, artistText, appleArtistId, titleText, track: null, verseSelection: '' },
+        searchText: { artist: artistText, title: titleText, artistId: appleArtistId },
       };
     });
 
@@ -213,7 +232,7 @@ export function IntakeForm() {
   const changeTitle = (titleText: string) =>
     setIntake(({ draft }) => ({
       draft: { ...draft, titleText, track: null, verseSelection: '' },
-      searchText: { artist: draft.artistText, title: titleText },
+      searchText: { artist: draft.artistText, title: titleText, artistId: draft.appleArtistId },
     }));
 
   const pickTrack = (track: TrackSearchResult) =>
@@ -234,21 +253,23 @@ export function IntakeForm() {
   const debouncedSearch = useDebounced(searchText, SEARCH_DEBOUNCE_MS);
   const searchArtist = debouncedSearch.artist.trim();
   const searchTitle = debouncedSearch.title.trim();
+  const searchArtistId = debouncedSearch.artistId;
   const canSearch = !isReadOnly;
 
   const artistQuery = useQuery({
     queryKey: ['artist-search', searchArtist],
-    queryFn: () => fetchResults<MBArtistResult>('/api/artists/search', { q: searchArtist }),
+    queryFn: () => fetchResults<ArtistResult>('/api/artists/search', { q: searchArtist }),
     enabled: canSearch && searchArtist !== '',
     ...REQUEST_OPTIONS,
   });
 
   const trackQuery = useQuery({
-    queryKey: ['track-search', searchTitle, searchArtist],
+    queryKey: ['track-search', searchTitle, searchArtist, searchArtistId],
     queryFn: () =>
       fetchResults<TrackSearchResult>('/api/songs/search', {
         q: searchTitle,
         artist: searchArtist,
+        ...(searchArtistId !== undefined && { artistId: String(searchArtistId) }),
       }),
     enabled: canSearch && (searchTitle !== '' || searchArtist !== ''),
     ...REQUEST_OPTIONS,
@@ -352,7 +373,9 @@ export function IntakeForm() {
           }}
           onValueChange={(name) => {
             if (isReadOnly) return;
-            if (name) changeArtist(name);
+            if (!name) return;
+            const picked = artistResults.find((artist) => artist.name === name);
+            changeArtist(name, picked?.appleArtistId);
           }}
         >
           <ComboboxInput
@@ -567,6 +590,7 @@ export function IntakeForm() {
                   songId={shown.track.id}
                   songTitle={shown.track.title}
                   artistName={shown.track.artist}
+                  appleTrackId={shown.track.appleTrackId}
                   locked={isReadOnly}
                   onConfirm={(lines) =>
                     updateDraft({ verseSelection: formatVerseSelection(lines) })
