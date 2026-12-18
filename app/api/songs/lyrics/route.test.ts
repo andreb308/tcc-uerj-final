@@ -208,7 +208,10 @@ describe('GET /api/songs/lyrics', () => {
     const appleLyrics = () => Response.json({ plain: APPLE_PLAIN });
     const notOnApple = () => Response.json({ message: 'Not found' }, { status: 404 });
     const instrumental = () => Response.json({ plain: '   ', lrc: '' });
-    const paxsenixDown = () => new Response('Unavailable', { status: 503 });
+    const paxsenixDown = () => new Response('Bad Gateway', { status: 502 });
+    // What Paxsenix answers, persistently, for some Tracks.
+    const paxsenixBusy = () =>
+      Response.json({ message: 'Lyrics service busy; retry later' }, { status: 503 });
 
     afterEach(() => {
       vi.unstubAllEnvs();
@@ -286,6 +289,28 @@ describe('GET /api/songs/lyrics', () => {
       expect(res.status).toBe(200);
       expect((await res.json()).lyrics[0].text).toBe('An invented fallback line');
       expect(paxsenixCalls()).toBe(2);
+    });
+
+    it('falls back at once, without a retry, when Paxsenix answers 503 "busy"', async () => {
+      signInAs(OWNER);
+      stubUpstreams(paxsenixBusy);
+
+      const res = await getLyrics('?artist=Adele&title=Busy&appleTrackId=702');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).lyrics[0].text).toBe('An invented fallback line');
+      expect(paxsenixCalls()).toBe(1);
+    });
+
+    it('answers 500, so the user can retry, when Paxsenix was busy and the others found none', async () => {
+      signInAs(OWNER);
+      stubUpstreams(paxsenixBusy, { fallbackFinds: false });
+
+      const res = await getLyrics(
+        '?artist=Nobody&title=Nothing&providers=apple,lrclib&appleTrackId=703'
+      );
+
+      expect(res.status).toBe(500);
     });
 
     it('skips Paxsenix for 5 minutes after it fails 3 requests in a row, then tries it again', async () => {

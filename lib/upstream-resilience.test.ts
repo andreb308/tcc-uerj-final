@@ -82,6 +82,37 @@ describe('fetchUpstream', () => {
     expect(urls).toHaveLength(1);
   });
 
+  // Paxsenix answers 503 "Lyrics service busy" persistently for some Tracks: a retry never helped.
+  it('does not retry a Paxsenix 503, but still counts it as a failed request', async () => {
+    const PAXSENIX_URL = 'https://lyrics.paxsenix.org/apple-music/lyrics?id=1';
+    for (let n = 1; n <= 3; n++) {
+      const { fetchImpl, urls } = scriptedFetch(503, 200);
+      await expect(fetchUpstream('paxsenix', PAXSENIX_URL, { fetchImpl })).rejects.toBeInstanceOf(
+        UpstreamUnavailableError
+      );
+      expect(urls).toHaveLength(1);
+    }
+
+    // Three 503s are three strikes: the circuit is open.
+    const { fetchImpl, urls } = scriptedFetch(200);
+    await expect(fetchUpstream('paxsenix', PAXSENIX_URL, { fetchImpl })).rejects.toBeInstanceOf(
+      UpstreamUnavailableError
+    );
+    expect(urls).toEqual([]);
+  });
+
+  it.each([500, 429, 'network-error'] as const)(
+    'still retries Paxsenix once after other transient failures (%s)',
+    async (failure) => {
+      const { fetchImpl, urls } = scriptedFetch(failure, 200);
+
+      const response = await fetchUpstream('paxsenix', URL_A, { fetchImpl });
+
+      expect(response.status).toBe(200);
+      expect(urls).toHaveLength(2);
+    }
+  );
+
   it('gives each attempt about 3 seconds before treating it as a transient timeout', async () => {
     vi.useFakeTimers();
     const { fetchImpl, urls } = scriptedFetch('hang', 200);

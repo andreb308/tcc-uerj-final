@@ -5,6 +5,8 @@
 // - Transient failure: network error, per-attempt timeout, HTTP 429 or 5xx. It is retried once;
 //   if the retry fails too, the request counts one strike. Each attempt gets 3 s on iTunes and 6 s
 //   on Paxsenix, whose first fetch of an uncached Track was measured at ~3.7 s.
+// - Except a Paxsenix 503: Paxsenix answers 503 "Lyrics service busy" persistently for some
+//   Tracks and a retry never helped, so it fails the request at once (still one strike).
 // - 3 consecutive strikes open the circuit for 5 minutes: requests then fail fast with no fetch.
 //   After the cooldown the next request is a probe: success closes the circuit, failure reopens it.
 //   Only one probe is in flight at a time: other requests keep falling back until it settles.
@@ -78,6 +80,11 @@ function isTransientStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+/** A failed attempt not worth retrying: Paxsenix's persistent "Lyrics service busy" 503. */
+function isPersistentFailure(upstream: Upstream, status: number): boolean {
+  return upstream === 'paxsenix' && status === 503;
+}
+
 /**
  * Fetches `url` from `upstream` with retry and circuit breaking. Resolves with any non-transient
  * response; rejects with UpstreamUnavailableError when the caller should fall back, or with the
@@ -116,7 +123,9 @@ async function fetchWithRetry(
   fetchImpl: typeof fetch
 ): Promise<Response> {
   let lastFailure: unknown;
+  let attempts = 0;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    attempts = attempt;
     try {
       const response = await attemptFetch(upstream, fetchImpl, url, init);
       if (!isTransientStatus(response.status)) {
@@ -127,6 +136,7 @@ async function fetchWithRetry(
         return response;
       }
       lastFailure = `HTTP ${response.status}`;
+      if (isPersistentFailure(upstream, response.status)) break;
     } catch (error) {
       // The client went away: not an upstream failure, so no retry.
       if (init?.signal?.aborted) throw error;
@@ -136,7 +146,8 @@ async function fetchWithRetry(
       console.warn(`[upstream] ${upstream}: ${describe(lastFailure)}, retrying once`);
     }
   }
-  console.warn(`[upstream] ${upstream}: ${describe(lastFailure)} after retry, falling back`);
+  const outcome = attempts > 1 ? 'after retry' : 'not retried';
+  console.warn(`[upstream] ${upstream}: ${describe(lastFailure)} ${outcome}, falling back`);
   breaker.strikes++;
   if (breaker.strikes >= FAILURES_TO_OPEN) {
     breaker.openUntil = Date.now() + COOLDOWN_MS;
