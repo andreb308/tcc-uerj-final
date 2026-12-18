@@ -2,8 +2,9 @@
 // request and an in-memory circuit breaker per upstream. Callers catch UpstreamUnavailableError
 // and switch to their fallback provider within the same HTTP request.
 //
-// - Transient failure: network error, per-attempt timeout (3 s), HTTP 429 or 5xx. It is retried
-//   once; if the retry fails too, the request counts one strike.
+// - Transient failure: network error, per-attempt timeout, HTTP 429 or 5xx. It is retried once;
+//   if the retry fails too, the request counts one strike. Each attempt gets 3 s on iTunes and 6 s
+//   on Paxsenix, whose first fetch of an uncached Track was measured at ~3.7 s.
 // - 3 consecutive strikes open the circuit for 5 minutes: requests then fail fast with no fetch.
 //   After the cooldown the next request is a probe: success closes the circuit, failure reopens it.
 //   Only one probe is in flight at a time: other requests keep falling back until it settles.
@@ -25,16 +26,17 @@ export interface FetchUpstreamOptions {
 }
 
 const MAX_ATTEMPTS = 2;
-const ATTEMPT_TIMEOUT_MS = 3_000;
+const ATTEMPT_TIMEOUT_MS: Record<Upstream, number> = { itunes: 3_000, paxsenix: 6_000 };
 
-/** One fetch, aborted if it has not answered within ATTEMPT_TIMEOUT_MS. */
+/** One fetch, aborted if it has not answered within the upstream's attempt timeout. */
 async function attemptFetch(
+  upstream: Upstream,
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit | undefined
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS[upstream]);
   try {
     const signal = init?.signal
       ? AbortSignal.any([init.signal, controller.signal])
@@ -116,7 +118,7 @@ async function fetchWithRetry(
   let lastFailure: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const response = await attemptFetch(fetchImpl, url, init);
+      const response = await attemptFetch(upstream, fetchImpl, url, init);
       if (!isTransientStatus(response.status)) {
         if (breaker.strikes >= FAILURES_TO_OPEN) {
           console.warn(`[upstream] ${upstream}: recovered, circuit closed`);

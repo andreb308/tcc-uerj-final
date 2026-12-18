@@ -95,6 +95,19 @@ describe('fetchUpstream', () => {
     expect(urls).toHaveLength(2);
   });
 
+  it('gives Paxsenix about 6 seconds per attempt, since an uncached lyrics fetch takes ~4 s', async () => {
+    vi.useFakeTimers();
+    const { fetchImpl, urls } = scriptedFetch('hang', 200);
+
+    const pending = fetchUpstream('paxsenix', URL_A, { fetchImpl });
+    await vi.advanceTimersByTimeAsync(5_999);
+    expect(urls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect((await pending).status).toBe(200);
+    expect(urls).toHaveLength(2);
+  });
+
   it('passes a client abort through without retrying', async () => {
     const { fetchImpl, urls } = scriptedFetch('hang', 200);
     const client = new AbortController();
