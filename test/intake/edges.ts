@@ -92,7 +92,7 @@ export function holdNextSubmission() {
 // ---------------------------------------------------------------------------
 
 interface Results {
-  artists: { id: string; name: string }[];
+  artists: { id: string; name: string; appleArtistId?: number }[];
   tracks: TrackSearchResult[];
   lyrics: LyricLine[];
 }

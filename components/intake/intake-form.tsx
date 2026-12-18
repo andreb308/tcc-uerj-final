@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { TargetLanguage, intakeFormSchema } from '@/lib/schemas/report';
+import type { ArtistResult } from '@/lib/artist-search';
 import type { TrackSearchResult } from '@/lib/track-search';
 
 import { useRouter } from 'next/navigation';
@@ -61,16 +62,9 @@ function FormFieldRow({ id, label, htmlFor, children, isLocked }: FormFieldRowPr
           {label}
         </Label>
       </div>
-      <div className="relative flex min-w-0 flex-1 items-center bg-background">
-        {children}
-      </div>
+      <div className="relative flex min-w-0 flex-1 items-center bg-background">{children}</div>
     </div>
   );
-}
-
-interface MBArtistResult {
-  id: string;
-  name: string;
 }
 
 const TOUR_PRESET_TRACK: TrackSearchResult = {
@@ -79,8 +73,10 @@ const TOUR_PRESET_TRACK: TrackSearchResult = {
   artist: 'Taylor Swift',
   fullTitle: 'The Fate of Ophelia by Taylor Swift',
   albumCover: {
-    small: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/56x56-000000-80-0-0.jpg',
-    medium: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/250x250-000000-80-0-0.jpg',
+    small:
+      'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/56x56-000000-80-0-0.jpg',
+    medium:
+      'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/250x250-000000-80-0-0.jpg',
     big: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/500x500-000000-80-0-0.jpg',
     xl: 'http://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/1000x1000-000000-80-0-0.jpg',
   },
@@ -91,6 +87,11 @@ interface IntakeDraft {
   /** Text in the artist and title fields. It only feeds the search and is never submitted. */
   artistText: string;
   titleText: string;
+  /**
+   * Apple id of the artist suggestion picked for `artistText`, which narrows the Track search to
+   * that artist. Unset for typed text and for suggestions served without one.
+   */
+  appleArtistId?: number;
   /** The Track to analyze. Its artist, title and cover are what gets submitted. */
   track: TrackSearchResult | null;
   /** Lyrics chosen from `track`, so any change of Track clears them. */
@@ -116,6 +117,8 @@ const TOUR_DRAFT: IntakeDraft = {
 interface SearchText {
   artist: string;
   title: string;
+  /** Narrows the Track search to this Apple artist, when one was picked. */
+  appleArtistId?: number;
 }
 
 const NO_SEARCH: SearchText = { artist: '', title: '' };
@@ -196,16 +199,26 @@ export function IntakeForm() {
   const updateDraft = (changes: Partial<IntakeDraft>) =>
     setIntake((current) => ({ ...current, draft: { ...current.draft, ...changes } }));
 
-  /** The user typed or picked an artist. */
-  const changeArtist = (artistText: string) =>
+  /**
+   * The user typed an artist, or picked a suggestion with its Apple id, if it has one. Typing
+   * drops the id of an earlier pick.
+   */
+  const changeArtist = (artistText: string, appleArtistId?: number) =>
     setIntake((current) => {
-      const { draft } = current;
-      // Picking the artist already shown changes nothing.
-      if (artistText === draft.artistText) return current;
+      const { draft, searchText } = current;
+      if (artistText === draft.artistText) {
+        // Picking the artist already shown changes nothing, unless it brings an Apple id to
+        // narrow the next Track search with.
+        if (appleArtistId === draft.appleArtistId) return current;
+        return {
+          draft: { ...draft, appleArtistId },
+          searchText: { ...searchText, appleArtistId },
+        };
+      }
       const titleText = draft.track ? '' : draft.titleText;
       return {
-        draft: { ...draft, artistText, titleText, track: null, verseSelection: '' },
-        searchText: { artist: artistText, title: titleText },
+        draft: { ...draft, artistText, appleArtistId, titleText, track: null, verseSelection: '' },
+        searchText: { artist: artistText, title: titleText, appleArtistId },
       };
     });
 
@@ -213,7 +226,11 @@ export function IntakeForm() {
   const changeTitle = (titleText: string) =>
     setIntake(({ draft }) => ({
       draft: { ...draft, titleText, track: null, verseSelection: '' },
-      searchText: { artist: draft.artistText, title: titleText },
+      searchText: {
+        artist: draft.artistText,
+        title: titleText,
+        appleArtistId: draft.appleArtistId,
+      },
     }));
 
   const pickTrack = (track: TrackSearchResult) =>
@@ -234,21 +251,23 @@ export function IntakeForm() {
   const debouncedSearch = useDebounced(searchText, SEARCH_DEBOUNCE_MS);
   const searchArtist = debouncedSearch.artist.trim();
   const searchTitle = debouncedSearch.title.trim();
+  const searchAppleArtistId = debouncedSearch.appleArtistId;
   const canSearch = !isReadOnly;
 
   const artistQuery = useQuery({
     queryKey: ['artist-search', searchArtist],
-    queryFn: () => fetchResults<MBArtistResult>('/api/artists/search', { q: searchArtist }),
+    queryFn: () => fetchResults<ArtistResult>('/api/artists/search', { q: searchArtist }),
     enabled: canSearch && searchArtist !== '',
     ...REQUEST_OPTIONS,
   });
 
   const trackQuery = useQuery({
-    queryKey: ['track-search', searchTitle, searchArtist],
+    queryKey: ['track-search', searchTitle, searchArtist, searchAppleArtistId],
     queryFn: () =>
       fetchResults<TrackSearchResult>('/api/songs/search', {
         q: searchTitle,
         artist: searchArtist,
+        ...(searchAppleArtistId !== undefined && { artistId: String(searchAppleArtistId) }),
       }),
     enabled: canSearch && (searchTitle !== '' || searchArtist !== ''),
     ...REQUEST_OPTIONS,
@@ -352,7 +371,9 @@ export function IntakeForm() {
           }}
           onValueChange={(name) => {
             if (isReadOnly) return;
-            if (name) changeArtist(name);
+            if (!name) return;
+            const picked = artistResults.find((artist) => artist.name === name);
+            changeArtist(name, picked?.appleArtistId);
           }}
         >
           <ComboboxInput
@@ -453,7 +474,9 @@ export function IntakeForm() {
                     )}
                     <div className="flex flex-col min-w-0 leading-tight">
                       <span className="truncate font-semibold text-foreground">{track.title}</span>
-                      <span className="truncate text-[10px] text-muted-foreground">{track.artist}</span>
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {track.artist}
+                      </span>
                     </div>
                   </ComboboxItem>
                 ))}
@@ -567,6 +590,8 @@ export function IntakeForm() {
                   songId={shown.track.id}
                   songTitle={shown.track.title}
                   artistName={shown.track.artist}
+                  appleTrackId={shown.track.appleTrackId}
+                  durationSeconds={shown.track.durationSeconds}
                   locked={isReadOnly}
                   onConfirm={(lines) =>
                     updateDraft({ verseSelection: formatVerseSelection(lines) })
@@ -585,7 +610,8 @@ export function IntakeForm() {
                         AUTENTICAÇÃO NECESSÁRIA
                       </span>
                       <span className="font-mono text-xs text-muted-foreground max-w-[320px] leading-relaxed">
-                        Faça login ou crie sua conta para pesquisar artistas, extrair letras e analisar qualquer música.
+                        Faça login ou crie sua conta para pesquisar artistas, extrair letras e
+                        analisar qualquer música.
                       </span>
                     </div>
                     <Button

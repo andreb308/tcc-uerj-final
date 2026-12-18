@@ -112,6 +112,18 @@ export function stripToAlphaNum(str: string): string {
 }
 
 /**
+ * The first credited artist of a credit like "Daft Punk feat. Pharrell Williams" or
+ * "Lady Gaga & Bruno Mars". feat./ft./featuring split only as whole words, so names like
+ * "Taylor Swift" stay whole.
+ *
+ * @param {string} artistName - The artist credit.
+ * @returns {string} The primary artist, trimmed.
+ */
+export function primaryArtist(artistName: string): string {
+  return artistName.split(/\s*(?:\b(?:feat|ft)\b\.?|\bfeaturing\b|&|\/|,|;)\s*/i)[0].trim();
+}
+
+/**
  * Check if a result title is a reasonable match for the requested title.
  * Evaluates both the full string and a version with parenthetical tags stripped,
  * safely supporting Unicode characters (like Korean Hangul).

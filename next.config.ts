@@ -26,6 +26,11 @@ const nextConfig: NextConfig = {
         protocol: 'https',
         hostname: 'api.deezer.com',
       },
+      {
+        // iTunes album art (is1-ssl.mzstatic.com, is2-ssl..., etc.).
+        protocol: 'https',
+        hostname: '*.mzstatic.com',
+      },
     ],
   },
 };

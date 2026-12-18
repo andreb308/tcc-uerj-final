@@ -27,23 +27,37 @@ interface LyricsModalProps {
   songId: number;
   songTitle: string;
   artistName: string;
+  /** The Track's Apple id, when Track search came from iTunes, so its lyrics are found by id. */
+  appleTrackId?: number;
+  /** The Track's length in seconds, so the server can find its Apple id when none is given. */
+  durationSeconds?: number;
   onConfirm: (selectedLines: LyricLine[]) => void;
   /** Read-only Intake: the dialog doesn't open and no lyrics are requested. */
   locked?: boolean;
 }
 
 // Inner component that handles fetching and selecting lyrics once the modal is open
-function LyricsSelector({ songId, songTitle, artistName, onConfirm, locked }: LyricsModalProps) {
+function LyricsSelector({
+  songId,
+  songTitle,
+  artistName,
+  appleTrackId,
+  durationSeconds,
+  onConfirm,
+  locked,
+}: LyricsModalProps) {
   const { setOpen } = useModal();
   const [selectedLines, setSelectedLines] = useState<Set<number>>(new Set());
   const [selectAll, setSelectAll] = useState(false);
 
   const lyricsQuery = useQuery({
-    queryKey: ['lyrics', songId],
+    queryKey: ['lyrics', songId, appleTrackId, durationSeconds],
     queryFn: async (): Promise<LyricLine[]> => {
       const params = new URLSearchParams({
         artist: artistName,
         title: songTitle,
+        ...(appleTrackId !== undefined && { appleTrackId: String(appleTrackId) }),
+        ...(durationSeconds !== undefined && { duration: String(durationSeconds) }),
       });
       const res = await fetch(`/api/songs/lyrics?${params.toString()}`);
       // 404: the lyrics sources searched and found no lyrics for this Track.
@@ -306,6 +320,8 @@ export function LyricsModal({
   songId,
   songTitle,
   artistName,
+  appleTrackId,
+  durationSeconds,
   onConfirm,
   locked = false,
 }: LyricsModalProps) {
@@ -329,6 +345,8 @@ export function LyricsModal({
         songId={songId}
         songTitle={songTitle}
         artistName={artistName}
+        appleTrackId={appleTrackId}
+        durationSeconds={durationSeconds}
         onConfirm={onConfirm}
         locked={locked}
       />

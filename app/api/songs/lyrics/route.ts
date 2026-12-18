@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { parseAppleId } from '@/lib/apple-ids';
 import { fromGenius } from './sources/genius';
 import { fromOvh } from './sources/ovh';
 import { fromAZLyrics } from './sources/azlyrics';
@@ -7,7 +8,9 @@ import { fromParolesNet } from './sources/parolesnet';
 import { fromLyricsMania } from './sources/lyricsmania';
 import { fromLetras } from './sources/letras';
 import { fromLyricsCom } from './sources/lyricscom';
-import { saysLyricsDoNotExist } from './helpers';
+import { fromApple, resolveAppleTrackId } from './sources/apple';
+import { fromLrclib } from './sources/lrclib';
+import { LyricsNotFoundError, primaryArtist, saysLyricsDoNotExist } from './helpers';
 
 // ── LRU Cache ────────────────────────────────────────────────
 
@@ -45,19 +48,118 @@ function cacheSet(key: string, val: string): void {
   }
 }
 
+/**
+ * The cache key of one lookup. Restricted searches (e.g. only letras) are cached apart from
+ * unrestricted ones, and lookups for a Track's Apple id apart from those without it, even when
+ * `allowedProviders` leaves Apple out.
+ */
+function lyricsCacheKey(
+  title: string,
+  artistName: string,
+  allowedProviders: string[] | undefined,
+  appleTrackId: number | undefined
+): string {
+  return (
+    (appleTrackId !== undefined ? `apple:${appleTrackId}\n` : '') +
+    artistName.toLowerCase() +
+    '\n' +
+    title.toLowerCase() +
+    (allowedProviders ? `\nproviders:${allowedProviders.join(',')}` : '')
+  );
+}
+
 // ── Valid Providers List ─────────────────────────────────────
 
-const VALID_PROVIDERS = [
+/** Providers raced in parallel; Apple (Paxsenix) runs on its own before them. */
+const RACE_PROVIDERS = [
   'genius',
   'ovh',
   'azlyrics',
   'parolesnet',
   'lyricsmania',
   'letras',
+  'lrclib',
   // 'lyricscom',
 ];
 
+const VALID_PROVIDERS = ['apple', ...RACE_PROVIDERS];
+
 // ── Coordination Logic ───────────────────────────────────────
+
+export interface FindLyricsOptions {
+  /** Provider identifiers to query; all providers when unset. */
+  allowedProviders?: string[];
+  /** The Track's Apple id, when Track search came from iTunes. */
+  appleTrackId?: number;
+  /** The Track's length in seconds, to match it on iTunes when there is no Apple id. */
+  durationSeconds?: number;
+  /** The client's abort signal: aborting cancels the Paxsenix request and skips the fallback. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Find lyrics for a Track. With an Apple Track id (and 'apple' allowed), Paxsenix is asked first;
+ * when it has no lyrics, is down or its circuit is open, the parallel race of the other sources
+ * runs as the fallback. Without an id, one iTunes Search looks for the Track first (by title,
+ * artist and duration); when iTunes is down or nothing matches, only the race runs, as if
+ * Paxsenix had not been asked.
+ *
+ * A failed fallback only means "not found" when Paxsenix said so too (or was not asked): after a
+ * Paxsenix outage the Track may still have lyrics there, so the failure must stay retryable.
+ *
+ * @param {string} title - The Track title.
+ * @param {string} artistName - The artist name.
+ * @param {FindLyricsOptions} [options] - Allowed providers and the Track's Apple id.
+ * @returns {Promise<string>} A promise resolving to the Track's lyrics.
+ */
+export async function findLyrics(
+  title: string,
+  artistName: string,
+  {
+    allowedProviders,
+    appleTrackId: givenAppleTrackId,
+    durationSeconds,
+    signal,
+  }: FindLyricsOptions = {}
+): Promise<string> {
+  const isEnabled = (provider: string) => !allowedProviders || allowedProviders.includes(provider);
+  const appleTrackId =
+    givenAppleTrackId ??
+    (isEnabled('apple')
+      ? await resolveAppleTrackId(title, artistName, { durationSeconds, signal })
+      : undefined);
+  if (appleTrackId === undefined || !isEnabled('apple')) {
+    return raceLyrics(title, artistName, allowedProviders, appleTrackId);
+  }
+
+  const key = lyricsCacheKey(title, artistName, allowedProviders, appleTrackId);
+  const cached = cacheGet(key);
+  if (cached) return cached;
+
+  let appleFailure: unknown;
+  try {
+    const lyrics = await fromApple(appleTrackId, signal);
+    console.log(`[SUCCESS] Selected lyrics from source: Apple Music for Track ${appleTrackId}`);
+    cacheSet(key, lyrics);
+    return lyrics;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    appleFailure = error;
+    if (!(error instanceof LyricsNotFoundError)) {
+      console.warn('[/lyrics] Apple Music failed:', error instanceof Error ? error.message : error);
+    }
+  }
+
+  if (!RACE_PROVIDERS.some(isEnabled)) throw appleFailure;
+  try {
+    return await raceLyrics(title, artistName, allowedProviders, appleTrackId);
+  } catch (raceFailure) {
+    if (appleFailure instanceof LyricsNotFoundError) throw raceFailure;
+    throw new Error('Apple Music was unavailable and no other source found the lyrics', {
+      cause: raceFailure,
+    });
+  }
+}
 
 /**
  * Find lyrics for a song by querying multiple sources in parallel.
@@ -66,20 +168,16 @@ const VALID_PROVIDERS = [
  * @param {string} title - The song title.
  * @param {string} artistName - The artist name.
  * @param {string[]} [allowedProviders] - Optional list of allowed provider identifiers.
+ * @param {number} [appleTrackId] - The Track's Apple id, which only keys the cache here.
  * @returns {Promise<string>} A promise resolving to the song lyrics.
  */
-export function findLyrics(
+function raceLyrics(
   title: string,
   artistName: string,
-  allowedProviders?: string[]
+  allowedProviders?: string[],
+  appleTrackId?: number
 ): Promise<string> {
-  // Append active allowedProviders to the cache key so that restricted searches
-  // (e.g. only letras) are cached independently from unrestricted/general searches.
-  const key =
-    artistName.toLowerCase() +
-    '\n' +
-    title.toLowerCase() +
-    (allowedProviders ? `\nproviders:${allowedProviders.join(',')}` : '');
+  const key = lyricsCacheKey(title, artistName, allowedProviders, appleTrackId);
   const cached = cacheGet(key);
   if (cached) return Promise.resolve(cached);
 
@@ -176,6 +274,12 @@ export function findLyrics(
     );
   }
 
+  if (isEnabled('lrclib')) {
+    promises.push(
+      fromLrclib(title, artistName, signal).then((l) => ({ source: 'LRCLIB', lyrics: l }))
+    );
+  }
+
   // if (isEnabled('lyricscom')) {
   //   promises.push(
   //     fromLyricsCom(title, artistName, signal).then((l) => ({ source: 'Lyrics.com', lyrics: l }))
@@ -194,7 +298,7 @@ export function findLyrics(
       .replace(/\[.*\]/g, '')
       .trim();
     promises.push(
-      findLyrics(cleanTitle, artistName, allowedProviders).then((l) => ({
+      raceLyrics(cleanTitle, artistName, allowedProviders, appleTrackId).then((l) => ({
         source: 'Fallback (Clean Title)',
         lyrics: l,
       }))
@@ -202,10 +306,10 @@ export function findLyrics(
   }
 
   // If artist contains separators (feat., &, /), try with just the primary artist
-  const primaryArtist = artistName.split(/\s*(?:feat\.?|ft\.?|featuring|&|\/|,|;)\s*/i)[0].trim();
-  if (primaryArtist && primaryArtist.length > 1 && primaryArtist !== artistName) {
+  const primary = primaryArtist(artistName);
+  if (primary && primary.length > 1 && primary !== artistName) {
     promises.push(
-      findLyrics(title, primaryArtist, allowedProviders).then((l) => ({
+      raceLyrics(title, primary, allowedProviders, appleTrackId).then((l) => ({
         source: 'Fallback (Primary Artist)',
         lyrics: l,
       }))
@@ -273,8 +377,19 @@ export async function GET(request: NextRequest) {
     allowedProviders = allowedProviders.filter((p) => VALID_PROVIDERS.includes(p));
   }
 
+  // Only a positive integer is an Apple Track id; anything else is ignored.
+  const appleTrackId = parseAppleId(request.nextUrl.searchParams.get('appleTrackId'));
+  // The Track's length in whole seconds; anything but a positive integer is ignored.
+  const durationText = request.nextUrl.searchParams.get('duration')?.trim() ?? '';
+  const durationSeconds = /^[1-9]\d{0,5}$/.test(durationText) ? Number(durationText) : undefined;
+
   try {
-    const rawLyrics: string = await findLyrics(title, artist, allowedProviders);
+    const rawLyrics: string = await findLyrics(title, artist, {
+      allowedProviders,
+      appleTrackId,
+      durationSeconds,
+      signal: request.signal,
+    });
 
     // Parse raw lyrics into structured lines
     const lines = rawLyrics.split('\n').filter((line: string) => line.trim() !== '');
