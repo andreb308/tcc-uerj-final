@@ -6,6 +6,7 @@
 //   once; if the retry fails too, the request counts one strike.
 // - 3 consecutive strikes open the circuit for 5 minutes: requests then fail fast with no fetch.
 //   After the cooldown the next request is a probe: success closes the circuit, failure reopens it.
+//   Only one probe is in flight at a time: other requests keep falling back until it settles.
 // - Any other response (2xx, 404, ...) is returned untouched and resets the strikes; callers
 //   decide what a 404 or an empty body means. A client abort is rethrown and never strikes.
 
@@ -52,6 +53,8 @@ interface Breaker {
   strikes: number;
   /** While Date.now() is before this, the circuit is open. */
   openUntil: number;
+  /** A probe is in flight after the cooldown; other requests fail fast until it settles. */
+  probing: boolean;
 }
 
 const breakers = new Map<Upstream, Breaker>();
@@ -59,7 +62,7 @@ const breakers = new Map<Upstream, Breaker>();
 function breakerFor(upstream: Upstream): Breaker {
   let breaker = breakers.get(upstream);
   if (!breaker) {
-    breaker = { strikes: 0, openUntil: 0 };
+    breaker = { strikes: 0, openUntil: 0, probing: false };
     breakers.set(upstream, breaker);
   }
   return breaker;
@@ -88,7 +91,28 @@ export async function fetchUpstream(
     console.warn(`[upstream] ${upstream}: circuit is open, falling back`);
     throw new UpstreamUnavailableError(`${upstream} circuit is open`);
   }
+  const isProbe = breaker.strikes >= FAILURES_TO_OPEN;
+  if (isProbe && breaker.probing) {
+    console.warn(`[upstream] ${upstream}: probe in flight, falling back`);
+    throw new UpstreamUnavailableError(`${upstream} circuit is half-open, probe in flight`);
+  }
 
+  if (isProbe) breaker.probing = true;
+  try {
+    return await fetchWithRetry(upstream, url, breaker, init, fetchImpl);
+  } finally {
+    if (isProbe) breaker.probing = false;
+  }
+}
+
+/** The attempts of one request: updates `breaker` with the outcome. */
+async function fetchWithRetry(
+  upstream: Upstream,
+  url: string,
+  breaker: Breaker,
+  init: RequestInit | undefined,
+  fetchImpl: typeof fetch
+): Promise<Response> {
   let lastFailure: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {

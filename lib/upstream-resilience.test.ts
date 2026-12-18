@@ -53,7 +53,7 @@ describe('fetchUpstream', () => {
   });
 
   it.each([503, 500, 429, 'network-error'] as const)(
-    'retries once after a transient failure (%s) and returns the retry\'s response',
+    "retries once after a transient failure (%s) and returns the retry's response",
     async (failure) => {
       const { fetchImpl, urls } = scriptedFetch(failure, 200);
 
@@ -178,6 +178,58 @@ describe('circuit breaker', () => {
     vi.advanceTimersByTime(300_000);
     const probe = scriptedFetch(200);
     expect((await fetchUpstream('itunes', URL_A, { fetchImpl: probe.fetchImpl })).status).toBe(200);
+  });
+
+  /** A fetch whose single answer is held until `answer` is called. */
+  function heldFetch() {
+    const urls: string[] = [];
+    let answer: (status: number) => void = () => {};
+    const fetchImpl = (async (url: string) => {
+      urls.push(String(url));
+      const status = await new Promise<number>((resolve) => (answer = resolve));
+      return new Response(null, { status });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, urls, answer: (status: number) => answer(status) };
+  }
+
+  it('lets only one probe through after the cooldown: other requests fall back until it settles', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await failRequests('itunes', 3);
+    vi.setSystemTime(Date.now() + 300_000);
+
+    const probe = heldFetch();
+    const probing = fetchUpstream('itunes', URL_A, { fetchImpl: probe.fetchImpl });
+
+    const concurrent = scriptedFetch(200);
+    await expect(
+      fetchUpstream('itunes', URL_A, { fetchImpl: concurrent.fetchImpl })
+    ).rejects.toBeInstanceOf(UpstreamUnavailableError);
+    expect(concurrent.urls).toEqual([]);
+    expect(probe.urls).toHaveLength(1);
+
+    probe.answer(200);
+    expect((await probing).status).toBe(200);
+    const after = scriptedFetch(200);
+    expect((await fetchUpstream('itunes', URL_A, { fetchImpl: after.fetchImpl })).status).toBe(200);
+    expect(after.urls).toHaveLength(1);
+  });
+
+  it('lets the next request probe when the probe was aborted by its client', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await failRequests('itunes', 3);
+    vi.setSystemTime(Date.now() + 300_000);
+
+    const client = new AbortController();
+    const probing = fetchUpstream('itunes', URL_A, {
+      fetchImpl: scriptedFetch('hang').fetchImpl,
+      init: { signal: client.signal },
+    });
+    client.abort();
+    await expect(probing).rejects.toMatchObject({ name: 'AbortError' });
+
+    const next = scriptedFetch(200);
+    expect((await fetchUpstream('itunes', URL_A, { fetchImpl: next.fetchImpl })).status).toBe(200);
+    expect(next.urls).toHaveLength(1);
   });
 
   it('does not count a client abort as a strike', async () => {
